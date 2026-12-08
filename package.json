@@ -1,7 +1,7 @@
 {
   "name": "doctorate-macros",
   "productName": "Doctorate Macros",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "Doctorate Macros client",
   "main": "main.js",
   "scripts": {

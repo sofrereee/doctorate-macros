@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.14 beta"
+VERSION := "v0.17 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -87,7 +87,13 @@ DockRoblox() {   ; put Roblox right of this window, 16:9, as big as the screen a
     MonitorGetWorkArea(, &wl, &wt, &wr, &wb)
     uw := 0
     if WinExist(CLIENTWIN) {
-        WinMove wl, wt, , , CLIENTWIN
+        if WinGetMinMax(CLIENTWIN) != 0
+            WinRestore CLIENTWIN
+        if SETTINGS["dockresize"] {   ; shrink this window to a slim strip so Roblox gets the rest (width is in app pixels, so scale it for Windows display scaling)
+            WinGetPos(, , , &uh, CLIENTWIN)
+            WinMove wl, wt, Round(SETTINGS["dockw"] * A_ScreenDPI / 96), Min(uh, wb - wt), CLIENTWIN
+        } else
+            WinMove wl, wt, , , CLIENTWIN
         WinGetPos(, , &uw, , CLIENTWIN)
     }
     x := wl + uw
@@ -518,6 +524,8 @@ LoadSettings() {
     SETTINGS["hotkey"] := IniRead(CFG, "client", "hotkey", "F6")
     SETTINGS["poll"] := IntOf(IniRead(CFG, "client", "poll", 400), 400, 100)
     SETTINGS["ontop"] := IntOf(IniRead(CFG, "client", "ontop", 0), 0)
+    SETTINGS["dockresize"] := IntOf(IniRead(CFG, "client", "dockresize", 1), 1, 0)
+    SETTINGS["dockw"] := IntOf(IniRead(CFG, "client", "dockw", 440), 440, 300)
     for m in MACROS
         for f in m.fields {
             if f.type = "slot" {

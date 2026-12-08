@@ -100,7 +100,7 @@ function Group(title, rows) {
 // ---- pages
 function buildNav() {
   const n = $('#nav'); n.innerHTML = '';
-  const item = (id, name) => { const b = el('button', 'nav-item', svg(id) + `<span>${esc(name)}</span>`); b.dataset.p = id; b.onclick = () => go(id); n.append(b); };
+  const item = (id, name) => { const b = el('button', 'nav-item', svg(id) + `<span>${esc(name)}</span>`); b.dataset.p = id; b.title = name; b.onclick = () => go(id); n.append(b); };
   item('games', 'Games');
   if (game) {
     n.append(el('div', 'nav-label', `<i></i><span>${esc(game.name)}</span>`));
@@ -239,6 +239,8 @@ function renderSettings() {
   host.append(Group('Client', [
     Row('Start / stop hotkey', 'Works while Roblox is focused. Click, then press the new key.', kb),
     Row('Always on top', 'Keep this window above other windows.', Switch(+c.ontop, x => { c.ontop = x; api.setOnTop(!!x); save(); })),
+    Row('Shrink this window when docking', 'Squeezes the app into a slim strip so Roblox can be as big as possible.', Switch(+c.dockresize, x => { c.dockresize = x; save(); renderSettings(); })),
+    ...(+c.dockresize ? [Row('Width when docked', 'Pixels. Smaller gives Roblox more room. Applies the next time you dock.', Stepper(c.dockw, { min: 380, max: 700, step: 20, unit: 'px' }, x => { c.dockw = x; save(); }))] : []),
     Row('Screen check speed', 'Lower is quicker to react, higher uses less CPU.', poll)
   ]));
   const path = el('div', 'ctl'), pb = el('span', 'pathbox', esc(c.ahkpath || 'Auto-detect')), br = el('button', 'btn ghost sm', 'Browse'), rs = el('button', 'btn ghost sm', 'Restart');

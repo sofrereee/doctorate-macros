@@ -36,7 +36,7 @@ function findAhk() {
 function writeIni() {
   const s = settings, esc = v => String(v).replace(/[\r\n]/g, ' ');
   let o = '[client]\n';
-  for (const k of ['hotkey', 'poll', 'ontop']) o += `${k}=${esc(s.client[k])}\n`;
+  for (const k of ['hotkey', 'poll', 'ontop', 'dockresize', 'dockw']) o += `${k}=${esc(s.client[k])}\n`;
   for (const id in s) if (id !== 'client') { o += `[${id}]\n`; for (const k in s[id]) o += `${k}=${esc(s[id][k])}\n`; }
   fs.writeFileSync(F('MacroClient.ini'), o, 'utf8');
 }
@@ -148,7 +148,7 @@ ipcMain.on('win', (_e, a) => { if (!win) return; if (a === 'min') win.minimize()
 app.whenReady().then(() => {
   settings = readJson(F('settings.json'), null);
   win = new BrowserWindow({
-    width: 860, height: 640, minWidth: 760, minHeight: 560, frame: false, backgroundColor: '#0a0a0d', title: 'Doctorate Macros', show: false,
+    width: 500, height: 640, minWidth: 380, minHeight: 520, frame: false, backgroundColor: '#0a0a0d', title: 'Doctorate Macros', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   win.setMenuBarVisibility(false);

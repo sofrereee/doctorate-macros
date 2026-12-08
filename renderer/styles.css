@@ -295,3 +295,47 @@ button.chip:hover { filter: brightness(1.2); }
 .gl { position: absolute; left: 12px; bottom: 4px; font-size: 44px; font-weight: 900; line-height: 1; color: rgba(255,255,255,.28); letter-spacing: -.03em; }
 .banner.bad { border-color: rgba(255,90,110,.5); background: rgba(255,90,110,.1); } .banner.bad b { color: #ff9aa5; }
 .banner.bad { color: #ffd5da; }
+
+
+/* ---- v0.17: compact layout for narrow windows (the app shrinks to a slim strip when docked) ---- */
+@media (max-width: 700px) {
+  .body { grid-template-columns: 62px 1fr; }
+  .side { padding: 12px 8px; align-items: center; }
+  .brand { padding: 0 0 12px; margin-bottom: 10px; justify-content: center; width: 100%; }
+  .brand > div { display: none; }
+  .nav { align-items: center; width: 100%; gap: 3px; }
+  .nav-item { width: 44px; height: 42px; padding: 0; justify-content: center; }
+  .nav-item span, .nav-label { display: none; }
+  .nav-item.on::before { left: -8px; }
+  .nav-gap { min-height: 4px; }
+  .side-foot { align-items: center; width: 100%; }
+  .upd { width: 44px; height: 44px; padding: 0; justify-content: center; margin-bottom: 8px; }
+  .upd span { display: none; }
+  .engine-chip span, .ver { display: none; }
+  .main { padding: 14px 14px 0; }
+  h1 { font-size: 20px; }
+  .head { margin-bottom: 10px; gap: 8px; }
+  .badge { height: 26px; padding: 0 10px; }
+  .tiles { gap: 8px; }
+  .tile { padding: 10px 11px; }
+  .tile-v { font-size: 20px; gap: 6px; }
+  .tile-l { font-size: 11px; }
+  .tile-s { display: none; }
+  .run { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
+  .run .btn.big { width: 100%; }
+  .run-actions { flex-wrap: wrap; }
+  .keychip { margin-left: 0; }
+  .row { grid-template-columns: 1fr; gap: 8px; padding: 12px 14px; }
+  .row .ctl, .row .range { justify-self: start; }
+  .range { width: 100%; } .range input { flex: 1; }
+  .pathbox { max-width: 170px; }
+  .keybtn { min-width: 0; width: 100%; }
+  .slots { grid-template-columns: 1fr; }
+  .movehead { flex-wrap: wrap; gap: 8px; }
+  .gtools { flex-direction: column; align-items: stretch; gap: 6px; }
+  .gcount { order: 2; }
+  .ggrid { grid-template-columns: 1fr; }
+  .logbar { flex-wrap: wrap; }
+  .banner { flex-wrap: wrap; gap: 8px; }
+  .modal { width: calc(100% - 28px); }
+}

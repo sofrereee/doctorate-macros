@@ -1,9 +1,9 @@
 // Single description of every setting. The pages are drawn from this, and the INI keys match the engine.
 const SCHEMA = {
-  version: 'v0.16 beta',
+  version: 'v0.17 beta',
   // ADD A GAME: one entry here, plus its macro(s) below with game: '<same id>'. The home screen sorts, groups and searches automatically.
   games: [
-    { id: 'bey-rivals', name: 'Bey Rivals', platform: 'Roblox', badge: 'Beta', tagline: 'Farm NPC matches and level up while you are away. UPDATE TEST 2', tags: ['beyblade', 'npc', 'farm', 'level', 'auto queue'], colors: ['#ff2d6f', '#6d3df5'], art: 'arena', checks: ['roblox', 'autoqueue'] }
+    { id: 'bey-rivals', name: 'Bey Rivals', platform: 'Roblox', badge: 'Beta', tagline: 'Farm NPC matches and level up while you are away.', tags: ['beyblade', 'npc', 'farm', 'level', 'auto queue'], colors: ['#ff2d6f', '#6d3df5'], art: 'arena', checks: ['roblox', 'autoqueue'] }
   ],
   macros: [{
     id: 'bey',
@@ -44,7 +44,7 @@ const SCHEMA = {
 };
 
 function defaultSettings() {
-  const s = { client: { hotkey: 'F6', poll: 400, ontop: 0, ahkpath: '', accent: 'ember' } };
+  const s = { client: { hotkey: 'F6', poll: 400, ontop: 0, ahkpath: '', accent: 'ember', dockresize: 1, dockw: 440 } };
   for (const m of SCHEMA.macros) {
     const o = (s[m.id] = {});
     for (const sec of m.sections) for (const r of sec.rows) o[r.key] = r.def;
