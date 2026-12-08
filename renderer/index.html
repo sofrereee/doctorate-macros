@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Doctorate Macros</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <div class="tb-title"><span class="tb-dot"></span>Doctorate Macros</div>
+    <div class="tb-controls">
+      <button class="tb-btn" id="winMin" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="tb-btn" id="winMax" aria-label="Maximize"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+      <button class="tb-btn close" id="winClose" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+    </div>
+  </div>
+  <div class="body">
+    <aside class="side">
+      <div class="brand" id="brand" title="Back to games" role="button" tabindex="0">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:rgb(var(--a3))"/><stop offset="1" style="stop-color:rgb(var(--a1))"/></linearGradient></defs><path d="M16 2.5l11.7 6.75v13.5L16 29.5 4.3 22.75V9.25z" fill="url(#lg)"/><path d="M12 10.5h4.6c3 0 5 2.1 5 5.5s-2 5.5-5 5.5H12z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>
+        <div><div class="brand-name">DOCTORATE</div><div class="brand-sub">MACROS</div></div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot">
+        <button class="upd" id="updBtnSide" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.6-5.9M20 4v5h-5"/></svg><span><b>Check for updates</b><small></small></span></button>
+        <div class="engine-chip" id="engineChip"><i></i><span>Engine</span></div>
+        <div class="ver" id="ver"></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="head">
+        <div><h1 id="pageTitle">Dashboard</h1><p id="pageSub"></p></div>
+        <div class="badge" id="badge"><i></i><span>Idle</span></div>
+      </header>
+      <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn ghost sm" id="bannerBtn"></button></div>
+      <div class="banner ok" id="updBanner" hidden><span id="updText"></span><span class="banner-btns"><button class="btn ghost sm" id="updLater">Later</button><button class="btn primary sm" id="updBtn">Update now</button></span></div>
+      <div class="pages">
+        <section class="page" id="page-games">
+          <div class="gtools">
+            <label class="gsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg><input id="gSearch" type="text" placeholder="Search games" autocomplete="off" spellcheck="false" aria-label="Search games"><button type="button" id="gClear" class="gclear" hidden aria-label="Clear search">&times;</button></label>
+            <div class="gcount" id="gCount"></div>
+          </div>
+          <div id="gList"></div>
+        </section>
+        <section class="page" id="page-dashboard">
+          <div class="tiles">
+            <div class="tile"><div class="tile-l">Screen</div><div class="tile-v" id="tScreen"><i class="sdot"></i><span>-</span></div><div class="tile-s" id="tScreenSub">Roblox not found</div></div>
+            <div class="tile"><div class="tile-l" id="tMatchL">Matches</div><div class="tile-v" id="tMatch">0</div><div class="tile-s" id="tMatchSub">this run</div></div>
+            <div class="tile"><div class="tile-l">Uptime</div><div class="tile-v" id="tUp">0:00:00</div><div class="tile-s" id="tUpSub">stopped</div></div>
+          </div>
+          <div class="chips" id="chips"></div>
+          <div class="card run">
+            <div class="run-left">
+              <label class="field-l" for="macroSel">Macro</label>
+              <div class="select"><select id="macroSel"></select></div>
+              <div class="run-actions">
+                <button class="btn ghost" id="btnDock">Dock Roblox</button>
+                <button class="btn ghost" id="btnTest">Test detection</button>
+                <span class="keychip" id="hotkeyChip" title="Start / stop hotkey">F6</span>
+              </div>
+            </div>
+            <button class="btn primary big" id="btnRun">Start macro</button>
+          </div>
+          <div class="card feed">
+            <div class="card-h"><h2>Activity</h2><button class="link" id="feedAll">View all</button></div>
+            <ul class="feed-list" id="feed"></ul>
+          </div>
+        </section>
+        <section class="page" id="page-macros"></section>
+        <section class="page" id="page-moves"></section>
+        <section class="page" id="page-settings"></section>
+        <section class="page" id="page-logs"></section>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="modal-back" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Detection test</h2>
+      <div id="modalBody"></div>
+      <div class="modal-f"><button class="btn primary" id="modalOk">Close</button></div>
+    </div>
+  </div>
+</div>
+<script src="schema.js"></script>
+<script src="mock-api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

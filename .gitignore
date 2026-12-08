@@ -1,0 +1,4 @@
+node_modules/
+dist/
+vendor/*.exe
+package.json.bak
