@@ -1,0 +1,1 @@
+AutoHotkey is GPLv2: https://www.autohotkey.com/
