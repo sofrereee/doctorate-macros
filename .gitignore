@@ -2,3 +2,9 @@ node_modules/
 dist/
 vendor/*.exe
 package.json.bak
+engine/engine.log
+engine/status.json
+engine/detect.json
+engine/cmd.*.txt
+engine/MacroClient.ini
+engine/MacroClient.log

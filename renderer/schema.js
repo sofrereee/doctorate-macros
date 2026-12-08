@@ -3,7 +3,7 @@ const SCHEMA = {
   version: 'v0.16 beta',
   // ADD A GAME: one entry here, plus its macro(s) below with game: '<same id>'. The home screen sorts, groups and searches automatically.
   games: [
-    { id: 'bey-rivals', name: 'Bey Rivals', platform: 'Roblox', badge: 'Beta', tagline: 'Farm NPC matches and level up while you are away. UPDATE TEST', tags: ['beyblade', 'npc', 'farm', 'level', 'auto queue'], colors: ['#ff2d6f', '#6d3df5'], art: 'arena', checks: ['roblox', 'autoqueue'] }
+    { id: 'bey-rivals', name: 'Bey Rivals', platform: 'Roblox', badge: 'Beta', tagline: 'Farm NPC matches and level up while you are away. UPDATE TEST 2', tags: ['beyblade', 'npc', 'farm', 'level', 'auto queue'], colors: ['#ff2d6f', '#6d3df5'], art: 'arena', checks: ['roblox', 'autoqueue'] }
   ],
   macros: [{
     id: 'bey',

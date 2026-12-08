@@ -12,8 +12,10 @@ const RAW = 'https://raw.githubusercontent.com/sofrereee/doctorate-macros/main/'
 const VER = /^\d+\.\d+\.\d+$/;
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 // Updated engine/ and renderer/ live in userData; they win only while newer than the files shipped with the app.
-function root() { const m = readJson(path.join(UPD, 'manifest.json'), null); return m && VER.test(m.version) && newer(m.version, pkg.version) && fs.existsSync(path.join(UPD, 'renderer', 'index.html')) ? UPD : __dirname; }
-const contentVersion = () => root() === UPD ? readJson(path.join(UPD, 'manifest.json'), {}).version : pkg.version;
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { return d; } };
+const bundled = (() => { const b = readJson(path.join(__dirname, 'manifest.json'), null); return b && VER.test(b.version) && newer(b.version, pkg.version) ? b.version : pkg.version; })();
+function root() { const m = readJson(path.join(UPD, 'manifest.json'), null); return m && VER.test(m.version) && newer(m.version, bundled) && fs.existsSync(path.join(UPD, 'renderer', 'index.html')) ? UPD : __dirname; }
+const contentVersion = () => root() === UPD ? readJson(path.join(UPD, 'manifest.json'), {}).version : bundled;
 const engineFile = () => path.join(root(), 'engine', 'DoctorateEngine.ahk');
 fs.mkdirSync(DATA, { recursive: true });
 
@@ -23,7 +25,6 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 const send = (ch, v) => { if (win && !win.isDestroyed()) win.webContents.send(ch, v); };
-const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { return d; } };
 
 function findAhk() {
   const saved = settings && settings.client && settings.client.ahkpath;
@@ -76,6 +77,8 @@ setInterval(() => {
 const readLogs = () => { try { const t = fs.readFileSync(F('engine.log'), 'utf8'); logPos = Buffer.byteLength(t); return t.replace(/^﻿/, '').split(/\r?\n/).filter(Boolean).slice(-500); } catch { return []; } };
 
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function retry(fn, tries = 6) { let last; for (let i = 0; i < tries; i++) { try { return fn(); } catch (e) { last = e; await sleep(250 * (i + 1)); } } throw last; }
 let pending = null; // manifest of the newer version found by the last check
 const getFile = (p, ms) => fetch(RAW + p + '?t=' + Date.now(), { signal: AbortSignal.timeout(ms) }).then(r => { if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`); return r; });
 
@@ -106,10 +109,17 @@ async function downloadUpdate() {
       const dest = path.join(tmp, p); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, buf);
     }
     fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(m));
-    fs.rmSync(UPD, { recursive: true, force: true }); fs.renameSync(tmp, UPD);
+    // Windows (Defender, indexing) can lock freshly written files for a moment, so copy with retries instead of a single rename.
+    await retry(() => { fs.rmSync(UPD, { recursive: true, force: true }); fs.cpSync(tmp, UPD, { recursive: true }); });
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+    if (!fs.existsSync(path.join(UPD, 'renderer', 'index.html'))) throw new Error('Update folder is incomplete after copying');
     pending = null;
     return { state: 'ready', version: m.version };
-  } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); return { state: 'error', msg: e.message }; }
+  } catch (e) {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+    try { fs.appendFileSync(F('update.log'), new Date().toISOString() + '  ' + (e.stack || e) + '\n'); } catch {}
+    return { state: 'error', msg: (e.code ? e.code + ': ' : '') + e.message };
+  }
 }
 ipcMain.handle('app:info', () => ({ version: contentVersion() }));
 ipcMain.handle('update:check', () => checkUpdate());

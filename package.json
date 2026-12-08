@@ -1,7 +1,7 @@
 {
   "name": "doctorate-macros",
   "productName": "Doctorate Macros",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Doctorate Macros client",
   "main": "main.js",
   "scripts": {
@@ -29,7 +29,8 @@
       "engine/**/*",
       "vendor/AutoHotkey64.exe",
       "vendor/LICENSE.txt",
-      "build/icon.png"
+      "build/icon.png",
+      "manifest.json"
     ],
     "win": {
       "target": [

@@ -315,27 +315,31 @@ function applyBanner() {
 }
 
 // ---- updates: check first, then ask. Nothing downloads until "Update now".
-let updState = 'idle', updVersion = '';
+let updState = 'idle', updVersion = '', dlFailed = false;
 const UPD_SUB = { idle: 'Find new versions', checking: 'Contacting the server', current: 'No new updates', available: 'Click to update now', downloading: 'Downloading…', error: 'Click to try again', app: 'Needs a fresh download' };
 function setUpd(state, text, version) {
   updState = state; if (version) updVersion = version; const b = $('#updBtnSide'); if (!b) return;
   b.className = 'upd ' + state; b.disabled = state === 'checking' || state === 'downloading';
   b.querySelector('b').textContent = text;
   b.querySelector('small').textContent = state === 'available' ? 'Version ' + updVersion + ' found' : UPD_SUB[state];
-  const bn = $('#updBanner'); bn.hidden = state !== 'available' && state !== 'downloading';
+  const bn = $('#updBanner'); bn.classList.remove('bad'); bn.hidden = state !== 'available' && state !== 'downloading';
   $('#updText').innerHTML = state === 'downloading' ? 'Downloading version ' + esc(updVersion) + '…' : '<b>Update available!</b> Version ' + esc(updVersion) + ' was found. Update now?';
   $('#updBtn').disabled = state === 'downloading'; $('#updLater').hidden = state === 'downloading';
 }
 function foundUpdate(v) { setUpd('available', 'Update available!', v); }
 async function installUpdate() {
-  if (updState !== 'available') return;
+  if (updState !== 'available' && !(updState === 'error' && dlFailed)) return;
+  dlFailed = false; $('#updBtn').textContent = 'Update now';
   setUpd('downloading', 'Updating…');
   let r; try { r = await api.downloadUpdate(); } catch (e) { r = { state: 'error', msg: e.message }; }
   if (r.state === 'ready') { toast('Update installed. Restarting…'); setTimeout(() => api.applyUpdate(), 600); }
-  else { setUpd('error', 'Update failed'); toast('Update failed: ' + (r.msg || 'try again')); }
+  else {
+    dlFailed = true; setUpd('error', 'Update failed'); toast('Update failed. See the message at the top.');
+    $('#updBanner').hidden = false; $('#updBanner').classList.add('bad'); $('#updText').innerHTML = '<b>Update failed.</b> ' + esc(r.msg || 'Unknown error') + ' (also saved in update.log in the data folder)'; $('#updBtn').textContent = 'Try again'; $('#updBtn').disabled = false; $('#updLater').hidden = false;
+  }
 }
 async function runUpdate() {
-  if (updState === 'available') return installUpdate();
+  if (updState === 'available' || (updState === 'error' && dlFailed)) return installUpdate();
   if (updState === 'checking' || updState === 'downloading') return;
   setUpd('checking', 'Checking…');
   let r; try { r = await api.checkUpdate(); } catch (e) { r = { state: 'error', msg: e.message }; }
