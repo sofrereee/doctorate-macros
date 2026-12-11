@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.17 beta"
+VERSION := "v0.18 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -60,6 +60,7 @@ class Snap {   ; one fast screen grab; Px(i, j) then reads any pixel of it from 
         DllCall("BitBlt", "ptr", this.hdc, "int", 0, "int", 0, "int", w, "int", h, "ptr", this.sdc, "int", x, "int", y, "uint", 0x40CC0020)
     }
     Px(i, j) => (i < 0 || j < 0 || i >= this.w || j >= this.h) ? 0 : NumGet(this.bits, (j * this.w + i) * 4, "uint") & 0xFFFFFF
+    Again(x, y) => DllCall("BitBlt", "ptr", this.hdc, "int", 0, "int", 0, "int", this.w, "int", this.h, "ptr", this.sdc, "int", x, "int", y, "uint", 0x40CC0020)   ; same box, fresh picture, no new memory
     __Delete() {
         DllCall("SelectObject", "ptr", this.hdc, "ptr", this.old)
         DllCall("DeleteObject", "ptr", this.hbm)
@@ -173,15 +174,42 @@ if !Near(0x2CB523, 44, 181, 35, 0) || Near(0x000000, 44, 181, 35, 35)
 
 Hex(fx, fy) => Format("{:06X}", Grab(fx, fy))
 
-Seen() {   ; hub = green PLAY button, battle = blue HP panel + red opponent panel, victory = orange Continue button
+IsNavy(c) => Near(c, 0, 45, 85, 40)   ; the dark blue player panel (measured: 0,33,68 / 0,54,98)
+IsRedPanel(c) {   ; the dark red opponent panel (measured: 98,4,2 in old clips, 139,39,52 in challenge fights)
+    r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+    return r >= 85 && g <= 95 && b <= 105 && r - g >= 55 && r - b >= 35
+}
+
+; The six tabs along the top of the Challenges screen (Hourly, Daily, Weekly, Special, Materials, Evolve): exactly one is lit.
+; Returns which one (1 to 6), or 0 when this is not the Challenges screen.
+TabLight() {
+    dark := 0, light := 0, which := 0
+    for i, x in [.4273, .5143, .6013, .6883, .7754, .865] {
+        c := Grab(x, .088)
+        if Near(c, 45, 67, 130, 28)
+            dark++
+        else if Near(c, 85, 180, 235, 40) {
+            light++
+            which := i
+        }
+    }
+    return (dark + light = 6 && light = 1) ? which : 0
+}
+
+Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent panel, victory = orange Continue, plus the two menus the Challenge macro walks through
     if !WinExist(WIN) || WinGetMinMax(WIN) = -1
         return "none"
     if IsGreen(Grab(.452, .941)) && IsGreen(Grab(.558, .941))
         return "hub"
-    if Near(Grab(.226, .925), 0, 54, 98, 45) && Near(Grab(.753, .2), 98, 4, 2, 50)
+    if IsNavy(Grab(.226, .925)) && IsRedPanel(Grab(.753, .2))
         return "battle"
     if Near(Grab(.437, .905), 240, 148, 10, 45) && Near(Grab(.558, .905), 243, 155, 25, 45)
         return "victory"
+    if TabLight()
+        return "challenges"
+    bk := Grab(.06, .91)   ; the blue BACK button of the Play menu, on a dark navy background
+    if ((bk >> 16) & 255) <= 70 && ((bk >> 8) & 255) >= 90 && ((bk >> 8) & 255) <= 190 && (bk & 255) >= 200 && Near(Grab(.5, .2), 0, 18, 62, 45)
+        return "playmenu"
     return "other"
 }
 
@@ -223,11 +251,24 @@ IconBlue(sl) {   ; how many of 9 points inside the icon are blue (ready needs 3 
     return n
 }
 
-UseMoves() {   ; called every tick during a battle; presses at most one ready move per tick
-    b := BEYS[Min(Setting("bey", "beyname"), BEYS.Length)]
-    hud := Setting("bey", "hudmoves") && !b.auto   ; Auto mode never reads the HUD: it presses each key on its own timer, whatever the move is called
+IsBeyFamily() => curMacro && (curMacro.id = "bey" || curMacro.id = "challenge")   ; both macros share the fight engine
+BS(key) => Setting(curMacro.id, key)   ; a setting of the macro that is running
+
+PressMove(sl) {   ; press a move key once or a few times (set on the macro page), because a single press is sometimes swallowed
+    n := sl = "space" ? 1 : Max(1, BS("movepress"))
+    Loop n {
+        Tap(sl)
+        if A_Index < n
+            Sleep BS("movegap")
+    }
+}
+
+UseMoves() {   ; called every tick during a battle; presses at most one move per tick
+    id := curMacro.id
+    b := BEYS[Min(Setting(id, "beyname"), BEYS.Length)]
+    hud := Setting(id, "hudmoves") && !b.auto   ; Auto mode never reads the HUD: it presses each key on its own timer, whatever the move is called
     for sl in ["r", "g", "v", "e", "space"] {
-        if b.moves.Get(sl, "") = "" || !Setting("bey", sl "_on")
+        if b.moves.Get(sl, "") = "" || !Setting(id, sl "_on")
             continue
         if A_TickCount - lastUse[sl] < 900   ; give the HUD a moment to switch to its cooldown number
             continue
@@ -235,12 +276,12 @@ UseMoves() {   ; called every tick during a battle; presses at most one ready mo
             if IconBlue(sl) < 3
                 continue
         } else {
-            cd := Setting("bey", sl "_cd")
+            cd := Setting(id, sl "_cd")
             if cd < 1 || A_TickCount - lastUse[sl] < cd * 1000 + 300   ; +0.3 s because the HUD counts in whole seconds
                 continue
         }
-        Tap(sl)
         lastUse[sl] := A_TickCount
+        PressMove(sl)
         Log("Used " StrUpper(sl) ": " b.moves[sl])
         return
     }
@@ -263,7 +304,7 @@ RingYellow(c) {
 
 LaunchWatch() {   ; every 20 ms while the Bey macro runs; one fast screen grab around the circle, the rest is read from memory
     global launchSeen, launchCircle, launchArmed, launchCount
-    if !running || !curMacro || curMacro.id != "bey" || !Setting("bey", "launch") || !WinActive(WIN)
+    if !running || !IsBeyFamily() || !BS("launch") || !WinActive(WIN)
         return
     WinGetClientPos(&cx, &cy, &cw, &ch, WIN)
     scl := cw / 664
@@ -320,93 +361,300 @@ LaunchWatch() {   ; every 20 ms while the Bey macro runs; one fast screen grab a
     }
 }
 
-; ---- Clash minigame: a dial with a green zone, a white needle sweeps across it, press Q when the needle is on the green.
-; Everything is read from the picture: the macro finds the green zone itself, then presses Q when the needle covers it.
-CLASHBOX := [.40, .62, .60, .90]   ; where the dial sits (fractions of the Roblox client area); the hub PLAY button is below this
-clashPts := [], clashSeen := 0, clashArmed := false, clashCount := 0, clashScan := 0
+; ---- Clash minigame: a round dial with a coloured arc (orange, yellow, GREEN, yellow, orange) and a white needle that spins.
+; The green arc sits somewhere new every round and the needle turns about 430 degrees a second, so a fixed spot never works. The macro:
+;   1. sees the dial (white hub and blue inner circle at a fixed spot on the screen),
+;   2. finds the green arc on the ring (three matching looks in a row, so a flash can't fool it),
+;   3. follows the needle, works out how fast it turns, and presses Q slightly BEFORE it reaches the middle of the green.
+;      The "lead" (ms) covers the screen delay plus the key delay. It is adjustable in the macro options (Clash timing).
+; Measured on a recorded clash at 640x360: hub centre (.5017, .6952) of the window, arc ring radius 22 to 26 px = about 0.068 of the window height.
+CLASHC := [.5017, .6952]
+DIR12 := []   ; 12 directions around a circle as [sin, cos]
+Loop 12
+    DIR12.Push([Sin((A_Index - 1) * 0.5235988), Cos((A_Index - 1) * 0.5235988)])
+clashSeen := 0, clashCount := 0, clashLast := 0, clashBusy := false
 
-ClashWatch() {   ; every 25 ms while the Bey macro runs; one fast screen grab per tick, the rest is read from memory
-    global clashPts, clashSeen, clashArmed, clashCount, clashScan
-    if !running || !curMacro || curMacro.id != "bey" || !Setting("bey", "clash") || !WinActive(WIN)
+NowMs() {   ; high resolution clock in milliseconds
+    static f := 0
+    if !f
+        DllCall("QueryPerformanceFrequency", "int64*", &f)
+    c := 0
+    DllCall("QueryPerformanceCounter", "int64*", &c)
+    return c * 1000 / f
+}
+
+ClashWait(ms) {   ; busy wait, accurate to a fraction of a millisecond (Sleep is only good to about 15 ms)
+    endAt := NowMs() + ms
+    while NowMs() < endAt {
+    }
+}
+
+CircDiff(a, b, n) {
+    d := Abs(a - b)
+    return Min(d, n - d)
+}
+
+DialUp(s, ox, oy, k) {   ; is the dial on screen? white hub + blue inner circle (12 spots each; the needle may hide a few)
+    wh := 0, bl := 0
+    for d in DIR12 {
+        c := s.Px(ox + Round(5.5 * k * d[1]), oy - Round(5.5 * k * d[2]))
+        if Min((c >> 16) & 255, (c >> 8) & 255, c & 255) >= 210
+            wh++
+        c := s.Px(ox + Round(15 * k * d[1]), oy - Round(15 * k * d[2]))
+        if (c & 255) >= 170 && ((c >> 16) & 255) <= 120 && ((c >> 8) & 255) >= 100
+            bl++
+    }
+    return wh >= 5 && bl >= 6
+}
+
+ClashWatch() {   ; every 25 ms while a Bey macro runs; a tiny grab decides whether the dial is up, then ClashRound takes over
+    global clashSeen, clashBusy, clashLast
+    if clashBusy || !running || !IsBeyFamily() || !BS("clash") || !WinActive(WIN)
+        return
+    if A_TickCount - clashLast < 500 || A_TickCount - launchSeen < 1500
         return
     WinGetClientPos(&cx, &cy, &cw, &ch, WIN)
-    x1 := cx + Round(CLASHBOX[1] * (cw - 1))
-    y1 := cy + Round(CLASHBOX[2] * (ch - 1))
-    bw := cx + Round(CLASHBOX[3] * (cw - 1)) - x1 + 1
-    bh := cy + Round(CLASHBOX[4] * (ch - 1)) - y1 + 1
-    s := Snap(x1, y1, bw, bh)
-    if clashPts.Length {
-        ng := 0, nw := 0
-        for pt in clashPts {
-            c := s.Px(cx + Round(pt[1] * (cw - 1)) - x1, cy + Round(pt[2] * (ch - 1)) - y1)
-            if IsGreen(c) {
-                ng++
-            } else if ((c >> 16) & 255) >= 190 && ((c >> 8) & 255) >= 190 && (c & 255) >= 190 {
-                nw++   ; white = the needle
+    k := ch / 360
+    hx := cx + Round(CLASHC[1] * cw)
+    hy := cy + Round(CLASHC[2] * ch)
+    m := Ceil(20 * k)
+    s := Snap(hx - m, hy - m, 2 * m + 1, 2 * m + 1)
+    if !DialUp(s, m, m, k)
+        return
+    s := ""
+    clashSeen := A_TickCount
+    clashBusy := true
+    try {
+        if !ClashRound(hx, hy, k)
+            clashLast := A_TickCount
+    } catch as err {
+        Log("Clash error: " err.Message)
+        clashLast := A_TickCount
+    }
+    clashBusy := false
+}
+
+ClashScan(s, m, n, ox, oy, gr, wh) {   ; marks every ring position that is green (gr) or white (wh); returns how many are white
+    nw := 0
+    Loop n {
+        i := A_Index
+        isg := 0, isw := 0
+        Loop 3 {
+            q := (i - 1) * 3 + A_Index
+            c := s.Px(m + ox[q], m + oy[q])
+            r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+            if g >= 140 && g > r + 35 && g > b + 45 && r < 170
+                isg := 1
+            else if Min(r, g, b) >= 218
+                isw := 1
+        }
+        gr[i] := isg
+        wh[i] := isw
+        nw += isw
+    }
+    return nw
+}
+
+ClashArc(gr, n, &cen, &half) {   ; true when exactly one green arc of a believable size is on the ring (cen / half in ring steps)
+    d := [], e2 := []
+    Loop n {   ; close gaps of up to two steps, so the needle crossing the green doesn't split it
+        i := A_Index
+        p := i = 1 ? n : i - 1
+        q := i = n ? 1 : i + 1
+        d.Push((gr[p] || gr[i] || gr[q]) ? 1 : 0)
+    }
+    Loop n {
+        i := A_Index
+        p := i = 1 ? n : i - 1
+        q := i = n ? 1 : i + 1
+        e2.Push((d[p] && d[i] && d[q]) ? 1 : 0)
+    }
+    total := 0
+    for v in e2
+        total += v
+    best := 0, bestLen := 0
+    Loop n {
+        i := A_Index
+        p := i = 1 ? n : i - 1
+        if e2[i] && !e2[p] {
+            rl := 0, j := i
+            while e2[j] && rl < n {
+                rl++
+                j := j = n ? 1 : j + 1
+            }
+            if rl > bestLen {
+                bestLen := rl
+                best := i
             }
         }
-        n := clashPts.Length
-        if ng + nw >= n * 0.6 && nw <= n * 0.5 {   ; the dial is on screen
-            clashSeen := A_TickCount
-            if nw = 0 {   ; needle is off the green: ready for its next pass
-                clashArmed := true
-            } else if clashArmed && ng >= 1 {   ; needle just reached the middle of the green
-                clashArmed := false
+    }
+    if bestLen < 6 || bestLen > 28 || total - bestLen > 3
+        return false
+    cen := best + (bestLen - 1) / 2
+    if cen > n
+        cen -= n
+    half := bestLen / 2
+    return true
+}
+
+ClashNeedle(wh, n) {   ; where the white needle is on the ring (1..n, may be fractional), or 0 when it can't be seen
+    best := 0, bestLen := 0
+    Loop n {
+        i := A_Index
+        p := i = 1 ? n : i - 1
+        if wh[i] && !wh[p] {
+            rl := 0, j := i
+            while wh[j] && rl < n {
+                rl++
+                j := j = n ? 1 : j + 1
+            }
+            if rl > bestLen {
+                bestLen := rl
+                best := i
+            }
+        }
+    }
+    if !bestLen || bestLen > 14
+        return 0
+    c := best + (bestLen - 1) / 2
+    if c > n
+        c -= n
+    return c
+}
+
+ClashRound(hx, hy, k) {   ; one round of the minigame: find the green, time the press. Returns true when Q was pressed.
+    global clashSeen, clashCount, clashLast
+    n := 120
+    m := Ceil(36 * k)
+    size := 2 * m + 1
+    ox := [], oy := []   ; ring positions around the centre: three radii per angle, so thin gaps don't matter
+    Loop n {
+        ang := (A_Index - 1) * 6.2831853 / n
+        for rr in [22, 24, 26] {
+            ox.Push(Round(rr * k * Sin(ang)))
+            oy.Push(-Round(rr * k * Cos(ang)))
+        }
+    }
+    ; centre on the middle of the white hub (the needle covers a few hub pixels, which only moves it about 1 px)
+    s0 := Snap(hx - m, hy - m, size, size)
+    sx := 0, sy := 0, cnt := 0, r9 := Ceil(9 * k)
+    j := -r9
+    while j <= r9 {
+        i := -r9
+        while i <= r9 {
+            if i * i + j * j <= r9 * r9 {
+                c := s0.Px(m + i, m + j)
+                if Min((c >> 16) & 255, (c >> 8) & 255, c & 255) >= 228 {
+                    sx += i
+                    sy += j
+                    cnt++
+                }
+            }
+            i++
+        }
+        j++
+    }
+    s0 := ""
+    if cnt < 40 * k * k
+        return false
+    hx += Round(sx / cnt)
+    hy += Round(sy / cnt)
+    cam := Snap(hx - m, hy - m, size, size)
+    gr := [], wh := []
+    Loop n {
+        gr.Push(0)
+        wh.Push(0)
+    }
+    pressed := false, wSpeed := 0, tDeg := 0, hDeg := 0
+    Critical "On"   ; nothing may interrupt the timing loop
+    try {
+        ; step 1: the green arc, seen three times in a row at the same place
+        good := 0, cen := 0, half := 0
+        t0 := NowMs()
+        while NowMs() - t0 < 600 && good < 3 {
+            cam.Again(hx - m, hy - m)
+            ClashScan(cam, m, n, ox, oy, gr, wh)
+            if ClashArc(gr, n, &c1, &h1) && (good = 0 || CircDiff(c1, cen, n) <= 2) {
+                cen := c1
+                half := h1
+                good++
+            } else
+                good := 0
+            ClashWait(6)
+        }
+        if good < 3
+            return false
+        degStep := 360 / n
+        tDeg := (cen - 1) * degStep   ; target: the middle of the green, in degrees clockwise from 12 o'clock
+        hDeg := half * degStep
+        lead := BS("clashlead")
+        hist := []
+        haveU := false, prevU := 0
+        t1 := NowMs(), lastSeenT := t1
+        ; step 2: follow the needle and press when its predicted position reaches the middle of the green
+        while NowMs() - t1 < 3200 {
+            cam.Again(hx - m, hy - m)
+            tNow := NowMs()
+            ClashScan(cam, m, n, ox, oy, gr, wh)
+            nc := ClashNeedle(wh, n)
+            if !nc {
+                if tNow - lastSeenT > 400
+                    break
+                continue
+            }
+            lastSeenT := tNow
+            raw := (nc - 1) * degStep
+            unw := raw
+            if hist.Length {
+                dd := raw - hist[hist.Length][3]
+                if dd > 180
+                    dd -= 360
+                else if dd < -180
+                    dd += 360
+                unw := hist[hist.Length][2] + dd
+            }
+            hist.Push([tNow, unw, raw])
+            if hist.Length > 6
+                hist.RemoveAt(1)
+            if hist.Length < 3
+                continue
+            first := hist[1], last := hist[hist.Length]
+            dt := last[1] - first[1]
+            if dt < 25
+                continue
+            wSpeed := (last[2] - first[2]) / dt * 1000   ; degrees per second, the sign is the direction
+            if Abs(wSpeed) < 120 || Abs(wSpeed) > 1500
+                continue
+            dir := wSpeed > 0 ? 1 : -1
+            u := Mod((last[2] + wSpeed * lead / 1000 - tDeg) * dir, 360)   ; where the needle will be when the key lands, relative to the middle of the green
+            if u < 0
+                u += 360
+            if u >= 180
+                u -= 360
+            if (haveU && prevU < 0 && u >= 0 && u < 90) || (!haveU && u >= 0 && u <= hDeg * 0.45) {
                 Send "{sc010 down}"
-                Sleep 30
+                ClashWait(25)
                 Send "{sc010 up}"
-                clashCount++
-                Log("Clash: pressed Q on the green (" clashCount " so far)")
+                pressed := true
+                break
             }
-            return
+            prevU := u
+            haveU := true
         }
-        clashArmed := false
+    } finally {
+        Critical "Off"
     }
-    ; dial not on screen: now and then look for a green zone (never during the launch countdown)
-    if A_TickCount - clashScan < 120 || A_TickCount - launchSeen < 3000
-        return
-    clashScan := A_TickCount
-    pool := []
-    j := 0
-    while j < bh {
-        i := 0
-        while i < bw {
-            if IsGreen(s.Px(i, j))
-                pool.Push([i, j])
-            i += 3
-        }
-        j += 3
+    clashLast := A_TickCount
+    if pressed {
+        clashCount++
+        Log("Clash: pressed Q (green at " Round(tDeg) " deg, " Round(hDeg * 2) " wide, needle " Round(Abs(wSpeed)) " deg/s) " clashCount " so far")
     }
-    if pool.Length < 8 || pool.Length > 150   ; too small = noise, too big = a green character or wall, not the dial
-        return
-    mx := 0, my := 0, minx := bw, maxx := 0, miny := bh, maxy := 0
-    for pt in pool {
-        mx += pt[1], my += pt[2]
-        minx := Min(minx, pt[1]), maxx := Max(maxx, pt[1])
-        miny := Min(miny, pt[2]), maxy := Max(maxy, pt[2])
-    }
-    if maxx - minx > cw * 0.12 || maxy - miny > cw * 0.12
-        return
-    if Seen() != "other"
-        return
-    mx /= pool.Length
-    my /= pool.Length
-    far := 0
-    for pt in pool
-        far := Max(far, Sqrt((pt[1] - mx) ** 2 + (pt[2] - my) ** 2))
-    keep := []
-    for pt in pool
-        if Sqrt((pt[1] - mx) ** 2 + (pt[2] - my) ** 2) <= far * 0.5   ; middle of the green, not its edges
-            keep.Push([(x1 + pt[1] - cx) / (cw - 1), (y1 + pt[2] - cy) / (ch - 1)])
-    if keep.Length < 3
-        return
-    clashPts := keep
-    Log("Clash dial found (" keep.Length " points to watch)")
+    return pressed
 }
 
 BeyStart(*) {
-    global firstTick, matches, sawBattle, hubSince, clashPts
-    clashPts := []   ; re-find the dial on every Start
+    global firstTick, matches, sawBattle, hubSince, clashLast
+    clashLast := 0
     for k in lastUse
         lastUse[k] := 0
     firstTick := true
@@ -461,8 +709,10 @@ BeyTick(*) {
         UseMoves()
         return
     }
-    if battling && ++misses < 3   ; ignore the brief white flashes mid-fight
+    if battling && ++misses < 4 {   ; ignore the brief flashes and short cutscenes mid-fight: keep holding F and keep using moves
+        UseMoves()
         return
+    }
     BeyStop()
     if st = "victory" && sawBattle {   ; the results screen also means one match is done (auto queue can skip the hub)
         matches++
@@ -493,9 +743,158 @@ BeyTick(*) {
         }
     } else {
         hubSince := 0
-        if A_TickCount - lastQ >= Setting("bey", "qtap") && A_TickCount - clashSeen > 1500 && A_TickCount - launchSeen > 1500 {   ; get-set prompt + launch ring; no blind Q taps while the Clash dial is up
+        if A_TickCount - lastQ >= Setting("bey", "qtap") && A_TickCount - clashSeen > 1500 && A_TickCount - launchSeen > 1500 && st != "playmenu" && st != "challenges" {   ; get-set prompt + launch ring; no blind Q taps while the Clash dial is up
             Tap("q")
             lastQ := A_TickCount
+        }
+    }
+}
+
+; ---------- macro: Bey Rivals challenge farm ----------
+; Hub -> PLAY -> Challenges -> PLAY CHALLENGES -> Evolve tab -> one of the five bosses -> FIGHT, then the normal fight, then Continue, forever.
+; Every screen is recognised from the picture, so it works from wherever it is started and recovers by itself.
+BOSSNAMES := ["God Valkyra", "Blaze Ragnarok", "Kreis Sathan", "Tempest Wyvern", "Drail Fafnir"]
+BOSSTAB := [.3476, .4841, .6207, .7572, .8938]    ; centre of each boss tab (fraction of the window width), clicked at height .19
+BOSSLIT := [.2918, .4273, .5638, .7004, .8368]    ; a spot on each tab clear of its text, used to read which tab is lit (orange)
+FIGHTBTN := [.912, .539]                          ; where the red FIGHT button of every boss page overlaps (measured on all five pages)
+chalLast := 0, chalHold := 0, inMatch := false, fightClicks := 0, lostSince := 0, lostLog := 0
+
+SelBoss() {   ; which boss tab is lit (orange), 0 if none
+    for i, x in BOSSLIT
+        if Near(Grab(x, .1855), 245, 160, 12, 55)
+            return i
+    return 0
+}
+
+ChalStart(*) {
+    global firstTick, matches, sawBattle, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog, clashLast, lastSt
+    for k in lastUse
+        lastUse[k] := 0
+    clashLast := 0
+    matches := 0
+    sawBattle := false
+    chalLast := 0
+    chalHold := 0
+    inMatch := false
+    fightClicks := 0
+    lostSince := 0
+    lostLog := 0
+    lastSt := ""
+}
+
+ChalStop(*) => BeyStop()
+
+ChalTick(*) {
+    global battling, misses, lastQ, lastClick, sawBattle, matches, lastFocus, lastSt, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog
+    if !WinActive(WIN) {
+        BeyStop()
+        if BS("autofocus") && WinExist(WIN) && A_TickCount - lastFocus > 2500 {
+            lastFocus := A_TickCount
+            FocusRoblox()
+        }
+        return
+    }
+    st := Seen()
+    if st != lastSt {   ; log every screen change so a screenshot shows what the macro saw
+        lastSt := st
+        Log("Screen: " st)
+    }
+    if st = "battle" {
+        misses := 0
+        inMatch := true
+        fightClicks := 0
+        lostSince := 0
+        if !battling {
+            Send "{sc021 down}"   ; hold F = defense for the whole fight
+            battling := true
+            sawBattle := true
+            Log("Battle started: holding F")
+        }
+        UseMoves()
+        return
+    }
+    if battling && ++misses < 4 {   ; brief flashes and short cutscenes: keep holding F and keep using moves
+        UseMoves()
+        return
+    }
+    BeyStop()
+    if st = "victory" {
+        lostSince := 0
+        if sawBattle {   ; the results screen = one fight done
+            matches++
+            sawBattle := false
+            Log("Fight finished (" matches " so far)")
+        }
+        inMatch := false
+        if A_TickCount - lastClick > 1500 {
+            ClickAt(.5, .905)   ; the Continue button
+            lastClick := A_TickCount
+            Log("Victory screen: clicked Continue")
+        }
+        return
+    }
+    if st = "other" || st = "none" {   ; prompts, VS card, launch ring, cutscenes
+        if inMatch {
+            lostSince := 0
+            if A_TickCount - lastQ >= BS("qtap") && A_TickCount - clashSeen > 1500 && A_TickCount - launchSeen > 1500 {
+                Tap("q")
+                lastQ := A_TickCount
+            }
+        } else {
+            if !lostSince
+                lostSince := A_TickCount
+            if A_TickCount - lostSince > 45000 && A_TickCount - lostLog > 30000 {
+                lostLog := A_TickCount
+                lostSecs := (A_TickCount - lostSince) // 1000
+                Log("Still on a screen the macro doesn't know after " lostSecs " s. Is a pop-up open?")
+            }
+        }
+        return
+    }
+    ; from here on it is one of the menus: hub, playmenu or challenges
+    lostSince := 0
+    if sawBattle {   ; back in a menu after a fight without seeing Continue: still one fight done
+        matches++
+        sawBattle := false
+        Log("Fight finished (" matches " so far)")
+    }
+    if st != "challenges"
+        inMatch := false
+    if A_TickCount < chalHold || A_TickCount - chalLast < BS("menudelay")
+        return
+    chalLast := A_TickCount
+    if st = "hub" {
+        ClickAt(.44, .94)
+        Log("Hub: pressed PLAY")
+    } else if st = "playmenu" {
+        c := Grab(.60, .77)
+        if Near(c, 197, 0, 246, 60) {   ; the purple PLAY CHALLENGES button is up
+            ClickAt(.74, .785)
+            Log("Play menu: pressed PLAY CHALLENGES")
+        } else {
+            ClickAt(.36, .447)
+            Log("Play menu: picked Challenges")
+        }
+    } else if st = "challenges" {
+        if TabLight() != 6 {
+            ClickAt(.886, .078)
+            Log("Challenges: opened the Evolve tab")
+        } else {
+            want := Min(5, Max(1, BS("target")))
+            if SelBoss() != want {
+                ClickAt(BOSSTAB[want], .19)
+                Log("Evolve: picked " BOSSNAMES[want])
+            } else {
+                ClickAt(FIGHTBTN[1], FIGHTBTN[2])
+                inMatch := true
+                fightClicks++
+                Log("Evolve: pressed FIGHT against " BOSSNAMES[want] " (try " fightClicks ")")
+                if fightClicks >= 6 {
+                    fightClicks := 0
+                    chalHold := A_TickCount + 20000
+                    Log("FIGHT was pressed 6 times and no fight started. Is this challenge available? Waiting 20 s before trying again.")
+                }
+            }
         }
     }
 }
@@ -517,7 +916,30 @@ BEY.fields.Push({key: "v", label: "V", type: "slot", def: 1, cd: 6, lo: 0, page:
 BEY.fields.Push({key: "e", label: "E", type: "slot", def: 1, cd: 6, lo: 0, page: "Moves"})
 BEY.fields.Push({key: "space", label: "Space", type: "slot", def: 0, cd: 12, lo: 0, page: "Moves"})
 BEY.fields.Push({key: "hudmoves", label: "Read R and G readiness from the HUD", type: "bool", def: 1, lo: 0, page: "Moves"})
+BEY.fields.Push({key: "clashlead", label: "Clash timing: press this many ms early", type: "int", def: 45, lo: 0})
+BEY.fields.Push({key: "movepress", label: "Presses per move use", type: "int", def: 2, lo: 1})
+BEY.fields.Push({key: "movegap", label: "Gap between those presses (ms)", type: "int", def: 200, lo: 50})
 MACROS.Push(BEY)
+
+CHAL := {id: "challenge", name: "Bey Rivals: Challenge farm", statLabel: "FIGHTS", start: ChalStart, tick: ChalTick, stop: ChalStop, stat: BeyStat}
+CHAL.fields := []
+CHAL.fields.Push({key: "target", label: "Boss to fight (1-5)", type: "int", def: 1, lo: 1})
+CHAL.fields.Push({key: "qtap", label: "Q tap interval (ms)", type: "int", def: 700, lo: 100})
+CHAL.fields.Push({key: "menudelay", label: "Wait between menu clicks (ms)", type: "int", def: 900, lo: 300})
+CHAL.fields.Push({key: "autofocus", label: "Take focus back automatically", type: "bool", def: 1, lo: 0})
+CHAL.fields.Push({key: "launch", label: "Time the launch ring from the picture", type: "bool", def: 1, lo: 0})
+CHAL.fields.Push({key: "clash", label: "Play Clash minigames (Q on the green)", type: "bool", def: 1, lo: 0})
+CHAL.fields.Push({key: "clashlead", label: "Clash timing: press this many ms early", type: "int", def: 45, lo: 0})
+CHAL.fields.Push({key: "movepress", label: "Presses per move use", type: "int", def: 2, lo: 1})
+CHAL.fields.Push({key: "movegap", label: "Gap between those presses (ms)", type: "int", def: 200, lo: 50})
+CHAL.fields.Push({key: "beyname", label: "Beyblade", type: "list", def: 2, lo: 1, page: "Moves", items: beyNames})
+CHAL.fields.Push({key: "r", label: "R", type: "slot", def: 1, cd: 5, lo: 0, page: "Moves"})
+CHAL.fields.Push({key: "g", label: "G", type: "slot", def: 1, cd: 6, lo: 0, page: "Moves"})
+CHAL.fields.Push({key: "v", label: "V", type: "slot", def: 1, cd: 5, lo: 0, page: "Moves"})
+CHAL.fields.Push({key: "e", label: "E", type: "slot", def: 1, cd: 5, lo: 0, page: "Moves"})
+CHAL.fields.Push({key: "space", label: "Space", type: "slot", def: 0, cd: 12, lo: 0, page: "Moves"})
+CHAL.fields.Push({key: "hudmoves", label: "Read R and G readiness from the HUD", type: "bool", def: 1, lo: 0, page: "Moves"})
+MACROS.Push(CHAL)
 
 MS := Map()   ; macro settings, key "id.field"
 LoadSettings() {
@@ -526,6 +948,7 @@ LoadSettings() {
     SETTINGS["ontop"] := IntOf(IniRead(CFG, "client", "ontop", 0), 0)
     SETTINGS["dockresize"] := IntOf(IniRead(CFG, "client", "dockresize", 1), 1, 0)
     SETTINGS["dockw"] := IntOf(IniRead(CFG, "client", "dockw", 440), 440, 300)
+    SETTINGS["runmacro"] := IniRead(CFG, "run", "macro", "bey")   ; which macro Start runs: the client writes this before it starts
     for m in MACROS
         for f in m.fields {
             if f.type = "slot" {
@@ -541,11 +964,16 @@ Setting(id, key) => MS[id "." key]
 ; ---------- run control ----------
 running := false, curMacro := "", startedAt := 0, bound := ""
 
-Start(id := "bey") {
+Start(id := "") {
     global running, curMacro, startedAt
     if running
         return
+    if id = ""
+        id := SETTINGS["runmacro"]
     curMacro := BEY
+    for m in MACROS
+        if m.id = id
+            curMacro := m
     DockRoblox()   ; every start: dock Roblox beside the client, then bring it to the front
     Sleep 300
     FocusRoblox()

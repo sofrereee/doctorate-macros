@@ -67,7 +67,7 @@ function renderChips() {
   const add = (cls, text, tip, fn) => { const b = el(fn ? 'button' : 'div', 'chip ' + cls, '<i></i><span>' + esc(text) + '</span>'); if (tip) b.title = tip; if (fn) b.onclick = fn; c.append(b); };
   const found = status.online && status.roblox && status.roblox !== 'missing';
   if (checks.includes('roblox')) add(found ? 'ok' : 'bad', found ? 'Roblox found' : 'Roblox not found', 'Open Roblox in windowed mode and join the game');
-  if (checks.includes('autoqueue')) add(aqOn ? 'ok' : 'warn', aqOn ? 'Auto Queue on' : 'Auto Queue: tap once it is on in-game', 'Turn Auto Queue on inside Bey Rivals, then tap here to confirm', () => { aqOn = !aqOn; LS.set('autoqueue', aqOn); renderChips(); });
+  if (checks.includes('autoqueue') && macro().needsAutoQueue !== false) add(aqOn ? 'ok' : 'warn', aqOn ? 'Auto Queue on' : 'Auto Queue: tap once it is on in-game', 'Turn Auto Queue on inside Bey Rivals, then tap here to confirm', () => { aqOn = !aqOn; LS.set('autoqueue', aqOn); renderChips(); });
 }
 
 // ---- shared controls
@@ -124,7 +124,7 @@ function openGame(id) {
   game = g;
   const sel = $('#macroSel'); sel.innerHTML = ''; gameMacros().forEach(m => sel.append(new Option(m.name, m.id)));
   $('#tMatchL').textContent = macro().statLabel;
-  buildNav(); renderMacros(); renderMoves(); renderChips(); applyStatus(); go('dashboard');
+  buildNav(); renderMacros(); renderMoves(); renderChips(); applyStatus(); setRunMacro(); go('dashboard');
 }
 function goHome() { game = null; buildNav(); go('games'); }
 
@@ -155,7 +155,11 @@ function renderGames() {
   hit.forEach(g => { const L = letterOf(g.name); grid.append(gameCard(g, hit.length >= 5 && L !== last ? L : '')); last = L; });
   if (!words.length) host.append(el('div', 'gmore', 'More games are on the way.'));
 }
+async function setRunMacro() {   // the engine reads [run] macro= when it starts, so the hotkey runs the same macro as the button
+  S.run = S.run || {}; S.run.macro = macro().id; await api.saveSettings(S);
+}
 function wireGames() {
+  $('#macroSel').onchange = () => { $('#tMatchL').textContent = macro().statLabel; renderMacros(); renderMoves(); renderChips(); setRunMacro(); };
   const inp = $('#gSearch');
   inp.oninput = () => { gq = inp.value; renderGames(); };
   inp.onkeydown = e => {
@@ -167,10 +171,17 @@ function wireGames() {
   document.addEventListener('keydown', e => { if (e.key === '/' && page === 'games' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && $('#modal').hidden) { e.preventDefault(); inp.focus(); } });
 }
 
+function Choice(r, v) {   // a drop-down list of named options, saved as 1, 2, 3...
+  const wrap = el('div', 'select'), s = el('select');
+  r.options.forEach((name, i) => s.append(new Option(name, i + 1)));
+  s.value = v[r.key]; s.onchange = () => { v[r.key] = +s.value; save(); };
+  wrap.append(s); return wrap;
+}
+
 function renderMacros() {
   const m = macro(), host = $('#page-macros'), v = cur(); host.innerHTML = '';
   m.sections.forEach(sec => host.append(Group(sec.title, sec.rows.map(r =>
-    Row(r.label, r.hint, r.type === 'bool' ? Switch(+v[r.key], x => { v[r.key] = x; save(); }) : Stepper(v[r.key], r, x => { v[r.key] = x; save(); }))))));
+    Row(r.label, r.hint, r.type === 'bool' ? Switch(+v[r.key], x => { v[r.key] = x; save(); }) : r.type === 'choice' ? Choice(r, v) : Stepper(v[r.key], r, x => { v[r.key] = x; save(); }))))));
 }
 
 function renderMoves() {
@@ -290,7 +301,7 @@ function renderLogs() {
 
 // ---- status
 const fmt = s => `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-const SCREENS = { hub: ['Hub', 'Waiting to queue'], battle: ['Battle', 'Defending with F'], victory: ['Victory', 'On the results screen'], other: ['Other', 'Cutscene or prompt'] };
+const SCREENS = { hub: ['Hub', 'Waiting to queue'], battle: ['Battle', 'Defending with F'], victory: ['Victory', 'On the results screen'], playmenu: ['Play menu', 'Choosing a mode'], challenges: ['Challenges', 'Picking a boss'], other: ['Other', 'Cutscene or prompt'] };
 function applyStatus() {
   const s = status, on = s.online, run = on && s.running && !s.paused;
   const b = $('#badge'); b.className = 'badge ' + (!on ? 'off' : s.paused ? 'paused' : s.running ? 'running' : '');
@@ -378,8 +389,7 @@ async function init() {
   $('#updLater').onclick = () => { $('#updBanner').hidden = true; };
   $('#updBtn').onclick = installUpdate;
   api.onEngine(e => { engine = e; applyBanner(); });
-  sel.onchange = () => { renderMacros(); renderMoves(); };
-  $('#btnRun').onclick = () => { if (status.running) return api.stop(); if ((game.checks || []).includes('autoqueue') && !aqOn) toast('Heads up: turn on Auto Queue in Roblox for hands-free farming'); runningMacro = macro().id; api.start(runningMacro); };
+  $('#btnRun').onclick = async () => { if (status.running) return api.stop(); if ((game.checks || []).includes('autoqueue') && macro().needsAutoQueue !== false && !aqOn) toast('Heads up: turn on Auto Queue in Roblox for hands-free farming'); runningMacro = macro().id; await setRunMacro(); api.start(runningMacro); };
   $('#btnDock').onclick = async () => { await api.dock(); toast('Docking Roblox'); };
   $('#btnTest').onclick = runDetect;
   $('#feedAll').onclick = () => go('logs');
