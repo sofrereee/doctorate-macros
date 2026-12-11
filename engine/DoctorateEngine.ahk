@@ -161,11 +161,39 @@ FocusRoblox() {   ; gets Roblox to the front and VERIFIES it; tries 3 different 
 
 FocusClick() => FocusRoblox()
 
-ClickAt(fx, fy) {
+clickN := 0
+ClickAt(fx, fy) {   ; a human-like click: arrive, let the button light up, hold the button down, release
+    global clickN
     WinGetClientPos(, , &w, &h, WIN)
-    MouseMove Round(fx * (w - 1)), Round(fy * (h - 1)), 0
-    Sleep 80
-    Click
+    x := Round(fx * (w - 1)), y := Round(fy * (h - 1))
+    clickN++
+    if Mod(clickN, 2) = 1 {   ; style A: jump next to the button, step onto it, short pause, press and hold
+        MouseMove x - 7, y - 5, 0
+        Sleep 60
+        MouseMove x, y, 0
+        Sleep 140
+        MouseMove x + 1, y + 1, 0
+        Sleep 40
+        Click "down"
+        Sleep 100
+        Click "up"
+    } else {   ; style B: the same with real mouse motion (Event mode), in case the game ignores instant jumps. The engine retries, so one of the two lands.
+        try {
+            SendMode "Event"
+            SetMouseDelay 20
+            MouseMove x - 12, y - 8, 0
+            Sleep 60
+            MouseMove 12, 8, 3, "R"
+            Sleep 160
+            Click "down"
+            Sleep 110
+            Click "up"
+        } finally {
+            SendMode "Input"
+        }
+    }
+    Sleep 60
+    Log("Click " (Mod(clickN, 2) = 1 ? "A" : "B") " at " Round(fx, 3) ", " Round(fy, 3))
 }
 
 Near(c, r, g, b, tol) => Abs(((c >> 16) & 255) - r) <= tol && Abs(((c >> 8) & 255) - g) <= tol && Abs((c & 255) - b) <= tol
