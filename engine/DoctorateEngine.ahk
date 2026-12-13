@@ -208,20 +208,80 @@ IsRedPanel(c) {   ; the dark red opponent panel (measured: 98,4,2 in old clips, 
     return r >= 85 && g <= 95 && b <= 105 && r - g >= 55 && r - b >= 35
 }
 
-; The six tabs along the top of the Challenges screen (Hourly, Daily, Weekly, Special, Materials, Evolve): exactly one is lit.
-; Returns which one (1 to 6), or 0 when this is not the Challenges screen.
-TabLight() {
-    dark := 0, light := 0, which := 0
-    for i, x in [.4273, .5143, .6013, .6883, .7754, .865] {
-        c := Grab(x, .088)
-        if Near(c, 45, 67, 130, 28)
-            dark++
-        else if Near(c, 85, 180, 235, 40) {
-            light++
-            which := i
+; The row of tabs along the top of the Challenges screen: Hourly, Daily, Weekly, Special, Materials, Evolve, and on weekends a seventh, Event.
+; Evolve is always the 6th tab from the left, but its position moves when Event is there, so the row is located by looking at it, not by fixed positions.
+TABX := []   ; centres of the tabs found the last time the row was read (fractions of the window width)
+
+TabStrip(yf) {   ; reads the tabs along one screen row: [[centre, width, brightness], ...] from left to right
+    WinGetClientPos(&cx, &cy, &cw, &ch, WIN)
+    x0 := Round(.3 * cw), w := Round(.68 * cw)
+    s := Snap(cx + x0, cy + Round(yf * (ch - 1)), w, 1)
+    gap := Max(2, Round(.006 * cw))   ; lettering on a tab may interrupt the blue, so small gaps are bridged
+    runs := [], cur := 0
+    Loop w {
+        x := A_Index - 1
+        c := s.Px(x, 0)
+        r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+        if b >= 80 && b - r >= 40 && r + g + b >= 190 {
+            if cur && x - cur[2] <= gap {
+                cur[2] := x
+                cur[3] += r + g + b
+                cur[4] += 1
+            } else {
+                cur := [x, x, r + g + b, 1]
+                runs.Push(cur)
+            }
         }
     }
-    return (dark + light = 6 && light = 1) ? which : 0
+    tabs := []
+    for rn in runs
+        if rn[2] - rn[1] >= .04 * cw
+            tabs.Push([(x0 + (rn[1] + rn[2]) / 2) / cw, (rn[2] - rn[1]) / cw, rn[3] / rn[4]])
+    return tabs
+}
+
+TabLight() {   ; which tab is lit (1 = first from the left, 6 = Evolve), -1 when none stands out, 0 when this isn't the tab row at all. Also refreshes TABX.
+    global TABX
+    empty := 0
+    for yf in [.09, .088, .092, .086, .094, .084] {   ; the lettering hides the blue on some rows, so try a few heights
+        t := TabStrip(yf)
+        n := t.Length
+        if n = 0 {
+            empty++
+            if empty >= 2
+                return 0
+            continue
+        }
+        if n < 6 || n > 8
+            continue
+        wmin := 9, wmax := 0, best := 0, bestLum := -1
+        for i, tb in t {
+            wmin := Min(wmin, tb[2])
+            wmax := Max(wmax, tb[2])
+            if tb[3] > bestLum {
+                bestLum := tb[3]
+                best := i
+            }
+        }
+        if wmax - wmin > .02   ; real tabs are all the same width
+            continue
+        rest := 0, lo := 9999, hi := 0
+        for i, tb in t {
+            if i != best {
+                rest += tb[3]
+                lo := Min(lo, tb[3])
+                hi := Max(hi, tb[3])
+            }
+        }
+        rest := rest / (n - 1)
+        if rest > 330 || hi - lo > 100   ; scenery is bright or uneven; real tabs are dark and identical
+            continue
+        TABX := []
+        for tb in t
+            TABX.Push(tb[1])
+        return bestLum - rest >= 110 ? best : -1
+    }
+    return 0
 }
 
 Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent panel, victory = orange Continue, plus the two menus the Challenge macro walks through
@@ -785,19 +845,68 @@ BOSSNAMES := ["God Valkyra", "Blaze Ragnarok", "Kreis Sathan", "Tempest Wyvern",
 BOSSTAB := [.3476, .4841, .6207, .7572, .8938]    ; centre of each boss tab (fraction of the window width), clicked at height .19
 BOSSLIT := [.2918, .4273, .5638, .7004, .8368]    ; a spot on each tab clear of its text, used to read which tab is lit (orange)
 FIGHTBTN := [.912, .539]                          ; where the red FIGHT button of every boss page overlaps (measured on all five pages)
-chalLast := 0, chalHold := 0, inMatch := false, fightClicks := 0, lostSince := 0, lostLog := 0
+chalLast := 0, chalHold := 0, inMatch := false, fightClicks := 0, lostSince := 0, lostLog := 0, menuTries := 0, bossTries := 0
+
+IsOrange(c) {   ; the lit boss tab (measured 245,164,10)
+    r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+    return r >= 200 && g >= 90 && g <= 210 && b <= 90 && r - b >= 140
+}
 
 SelBoss() {   ; which boss tab is lit (orange), 0 if none
     for i, x in BOSSLIT
-        if Near(Grab(x, .1855), 245, 160, 12, 55)
+        if IsOrange(Grab(x, .1855))
             return i
     return 0
 }
 
+FindPlayBtn() {   ; height (fraction) of the purple PLAY CHALLENGES button, found by its colour so a taller or shorter panel doesn't matter; 0 when it isn't on screen
+    first := 0, last := 0, y := .5
+    while y <= .96 {
+        c := Grab(.6, y)
+        r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+        if r >= 130 && b >= 170 && g <= 100 && b - g >= 100 && r - g >= 90 {
+            if !first
+                first := y
+            last := y
+        }
+        y += .015
+    }
+    return first ? (first + last) / 2 : 0
+}
+
+FindFight() {   ; the red FIGHT button, found by its colour: returns [x, y] as fractions of the window, or 0
+    WinGetClientPos(&cx, &cy, &cw, &ch, WIN)
+    x0 := cx + Round(.8 * cw), y0 := cy + Round(.42 * ch), w := Round(.19 * cw), h := Round(.3 * ch)
+    s := Snap(x0, y0, w, h)
+    sx := 0, sy := 0, n := 0, yy := 0
+    while yy < h {
+        xx := 0
+        while xx < w {
+            c := s.Px(xx, yy)
+            if ((c >> 16) & 255) >= 200 && ((c >> 8) & 255) <= 100 && (c & 255) <= 100 {
+                sx += xx
+                sy += yy
+                n++
+            }
+            xx += 3
+        }
+        yy += 3
+    }
+    if n < 40
+        return 0
+    return [(x0 + sx / n - cx) / cw, (y0 + sy / n - cy) / ch]
+}
+
 ChalStart(*) {
-    global firstTick, matches, sawBattle, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog, clashLast, lastSt
+    global firstTick, matches, sawBattle, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog, clashLast, lastSt, menuTries, bossTries
     for k in lastUse
         lastUse[k] := 0
+    menuTries := 0
+    bossTries := 0
+    if WinExist(WIN) {
+        WinGetClientPos(, , &cw, &ch, WIN)
+        Log("Roblox window " cw "x" ch " (shape " Round(cw / ch, 2) "; the macro is tuned for 1.78 = 16:9), screen scale " Round(A_ScreenDPI / 96 * 100) "%")
+    }
     clashLast := 0
     matches := 0
     sawBattle := false
@@ -813,7 +922,7 @@ ChalStart(*) {
 ChalStop(*) => BeyStop()
 
 ChalTick(*) {
-    global battling, misses, lastQ, lastClick, sawBattle, matches, lastFocus, lastSt, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog
+    global battling, misses, lastQ, lastClick, sawBattle, matches, lastFocus, lastSt, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog, menuTries, bossTries
     if !WinActive(WIN) {
         BeyStop()
         if BS("autofocus") && WinExist(WIN) && A_TickCount - lastFocus > 2500 {
@@ -831,6 +940,7 @@ ChalTick(*) {
         misses := 0
         inMatch := true
         fightClicks := 0
+        bossTries := 0
         lostSince := 0
         if !battling {
             Send "{sc021 down}"   ; hold F = defense for the whole fight
@@ -895,28 +1005,43 @@ ChalTick(*) {
         ClickAt(.44, .94)
         Log("Hub: pressed PLAY")
     } else if st = "playmenu" {
-        c := Grab(.60, .77)
-        if Near(c, 197, 0, 246, 60) {   ; the purple PLAY CHALLENGES button is up
-            ClickAt(.74, .785)
+        py := FindPlayBtn()
+        if py {   ; the purple button is up: press it wherever it is on this panel
+            ClickAt(.74, py)
             Log("Play menu: pressed PLAY CHALLENGES")
         } else {
-            ClickAt(.36, .447)
-            Log("Play menu: picked Challenges")
+            menuTries++
+            if Mod(menuTries, 3) = 0 {   ; the purple button was not recognised by colour: press where it normally is, every third try
+                ClickAt(.74, .785)
+                Log("Play menu: purple button not found by colour, pressed where it normally is")
+            } else {
+                ClickAt(.36, .447)
+                Log("Play menu: picked Challenges")
+            }
         }
     } else if st = "challenges" {
-        if TabLight() != 6 {
-            ClickAt(.886, .078)
-            Log("Challenges: opened the Evolve tab")
+        menuTries := 0
+        lit := TabLight()
+        if lit != 6 {
+            ex := TABX.Length >= 6 ? TABX[6] : .886   ; Evolve is the 6th tab, wherever the row puts it (weekends add an Event tab after it)
+            ClickAt(ex, .072)
+            Log("Challenges: opened the Evolve tab (" TABX.Length " tabs on screen, lit tab was " lit ")")
         } else {
             want := Min(5, Max(1, BS("target")))
-            if SelBoss() != want {
+            sel := SelBoss()
+            if sel != want && !(sel = 0 && bossTries >= 2) {   ; if the lit tab can't be read at all, trust two clicks and move on
+                bossTries++
                 ClickAt(BOSSTAB[want], .19)
-                Log("Evolve: picked " BOSSNAMES[want])
+                Log("Evolve: picked " BOSSNAMES[want] " (lit tab was " sel ")")
             } else {
-                ClickAt(FIGHTBTN[1], FIGHTBTN[2])
+                f := FindFight()
+                fx := f ? f[1] : FIGHTBTN[1]
+                fy := f ? f[2] : FIGHTBTN[2]
+                ClickAt(fx, fy)
                 inMatch := true
                 fightClicks++
-                Log("Evolve: pressed FIGHT against " BOSSNAMES[want] " (try " fightClicks ")")
+                bossTries := 0
+                Log("Evolve: pressed FIGHT against " BOSSNAMES[want] " (" (f ? "button found by colour" : "default spot") ", try " fightClicks ")")
                 if fightClicks >= 6 {
                     fightClicks := 0
                     chalHold := A_TickCount + 20000
@@ -1071,9 +1196,22 @@ WriteDetect() {
         WriteFile "detect.json", '{"screen":"none"}'
         return
     }
+    WinGetClientPos(, , &cw, &ch, WIN)
+    tabs := "", boss := ""
+    lit := TabLight()
+    for x in TABX
+        tabs .= (tabs = "" ? "" : ",") Round(x, 3)
+    for x in BOSSLIT
+        boss .= (boss = "" ? "" : ",") '"' Hex(x, .1855) '"'
+    f := FindFight()
+    fs := "none"
+    if f
+        fs := Round(f[1], 3) "," Round(f[2], 3)
     WriteFile "detect.json", '{"screen":"' scr '","hub":["' Hex(.452, .941) '","' Hex(.558, .941)
         . '"],"battle":["' Hex(.226, .925) '","' Hex(.753, .2) '"],"victory":["' Hex(.437, .905) '","' Hex(.558, .905)
-        . '"],"r":' IconBlue("r") ',"g":' IconBlue("g") '}'
+        . '"],"r":' IconBlue("r") ',"g":' IconBlue("g")
+        . ',"win":"' cw "x" ch '","tabs":[' tabs '],"tablit":' lit ',"boss":[' boss '],"bosslit":' SelBoss()
+        . ',"menu":["' Hex(.06, .91) '","' Hex(.5, .2) '"],"playy":' Round(FindPlayBtn(), 3) ',"fight":"' fs '"}'
 }
 
 PollCmd() {

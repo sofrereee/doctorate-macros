@@ -365,7 +365,7 @@ async function runUpdate() {
 async function runDetect() {
   const d = await api.detect(), sw = h => h ? `<span class="sw" style="background:#${esc(h)}"></span>#${esc(h)}` : '-';
   $('#modalTitle').textContent = 'Detection test';
-  $('#modalBody').innerHTML = `<dl class="kv"><dt>Screen</dt><dd>${esc(d.screen || 'unknown')}</dd><dt>Hub pixels</dt><dd>${(d.hub || []).map(sw).join(' ') || '-'}</dd><dt>Battle pixels</dt><dd>${(d.battle || []).map(sw).join(' ') || '-'}</dd><dt>Victory pixels</dt><dd>${(d.victory || []).map(sw).join(' ') || '-'}</dd><dt>R ready points</dt><dd>${d.r ?? '-'} / 9</dd><dt>G ready points</dt><dd>${d.g ?? '-'} / 9</dd></dl>`;
+  $('#modalBody').innerHTML = `<dl class="kv"><dt>Screen</dt><dd>${esc(d.screen || 'unknown')}</dd><dt>Hub pixels</dt><dd>${(d.hub || []).map(sw).join(' ') || '-'}</dd><dt>Battle pixels</dt><dd>${(d.battle || []).map(sw).join(' ') || '-'}</dd><dt>Victory pixels</dt><dd>${(d.victory || []).map(sw).join(' ') || '-'}</dd><dt>R ready points</dt><dd>${d.r ?? '-'} / 9</dd><dt>G ready points</dt><dd>${d.g ?? '-'} / 9</dd></dl>${d.win ? `<div class="detectx"><b>Challenge screens</b><dl class="kv"><dt>Window</dt><dd>${esc(d.win)}</dd><dt>Top tabs</dt><dd>${(d.tabs || []).length} found, at ${(d.tabs || []).join(', ') || '-'}</dd><dt>Lit tab</dt><dd>${d.tablit || 0} (6 = Evolve, -1 = none stands out, 0 = not this screen)</dd><dt>Boss tabs</dt><dd>${(d.boss || []).map(sw).join(' ')}</dd><dt>Boss lit</dt><dd>${d.bosslit || 0} (1 to 5)</dd><dt>Play menu</dt><dd>${(d.menu || []).map(sw).join(' ')}, purple button at ${d.playy || 'not found'}</dd><dt>Fight button</dt><dd>${esc(d.fight || 'none')}</dd></dl></div>` : ''}`;
   $('#modal').hidden = false; $('#modalOk').focus();
 }
 

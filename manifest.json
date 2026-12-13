@@ -1,12 +1,12 @@
 {
-  "version": "0.18.1",
+  "version": "0.18.3",
   "minApp": "0.14.2",
   "files": {
-    "engine/DoctorateEngine.ahk": "e8c403b226d3bbd1a9df98ead7cd1b4a1108602ce184b7beb8959d970456b89c",
-    "renderer/app.js": "fd463e5b1a2bd96bc8be0ee2cf5cc3683fb6d664aa1713f132ad329e7154d0a3",
+    "engine/DoctorateEngine.ahk": "1666581de5c28cb1f513d3b17e7a53302c0f5a6622c498fdd40840942eda6a81",
+    "renderer/app.js": "7eb72e70dcf15fe086bad32a0dcf93a199fe68771434dc5c8a2540d61a2cd21c",
     "renderer/index.html": "5bb26a2e2f37c35c95b8348c469c76922a5f4e8624b9e9e7f19d01d46902baf2",
     "renderer/mock-api.js": "92f2ecfefb6149cf8412b7e41cb907ddb4cfa8ede6ad6a842e2655343ed5a783",
     "renderer/schema.js": "adb59057783c1ea3338cd989b90d4e01898c59047bacc655543f2bd1c750d364",
-    "renderer/styles.css": "525e03a0b4437095bd3ca2a110fe1ca6ce2f50590305f4799190f7862dbabd58"
+    "renderer/styles.css": "078a18d1093d8d24f255c1f194f31db0659502ce2261b2aa13bf8f0ab812859e"
   }
 }
