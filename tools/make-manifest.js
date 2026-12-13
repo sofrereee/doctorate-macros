@@ -10,5 +10,5 @@ const toLF = p => { const b = fs.readFileSync(p); if (TEXT.test(p) && b.includes
 const ok = (p) => p.startsWith('engine/') ? p.endsWith('.ahk') : !/\.(log|tmp|bak)$/.test(p);
 (function walk(d) { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p); else { const k = p.split(path.sep).join('/'); if (ok(k)) { toLF(p); files[k] = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } } } })('engine');
 (function walk(d) { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p); else { const k = p.split(path.sep).join('/'); if (ok(k)) { toLF(p); files[k] = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } } } })('renderer');
-fs.writeFileSync('manifest.json', JSON.stringify({ version: v, minApp: require('../package.json').version, files }, null, 2));
+fs.writeFileSync('manifest.json', JSON.stringify({ version: v, minApp: require('../package.json').minApp || require('../package.json').version, files }, null, 2));
 console.log('manifest.json written for', v, '(' + Object.keys(files).length + ' files)');

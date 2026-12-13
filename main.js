@@ -7,16 +7,30 @@ const path = require('path');
 
 const DATA = path.join(app.getPath('userData'), 'engine-data');
 const F = n => path.join(DATA, n);
-const UPD = path.join(app.getPath('userData'), 'update');
+const UPDS = path.join(app.getPath('userData'), 'updates');        // one folder per downloaded version, so an update never touches the folder the app is running from
+const UPDTMP = path.join(app.getPath('userData'), 'updates.tmp');   // download staging area
 const RAW = 'https://raw.githubusercontent.com/sofrereee/doctorate-macros/main/';
 const VER = /^\d+\.\d+\.\d+$/;
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 // Updated engine/ and renderer/ live in userData; they win only while newer than the files shipped with the app.
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { return d; } };
 const bundled = (() => { const b = readJson(path.join(__dirname, 'manifest.json'), null); return b && VER.test(b.version) && newer(b.version, pkg.version) ? b.version : pkg.version; })();
-function root() { const m = readJson(path.join(UPD, 'manifest.json'), null); return m && VER.test(m.version) && newer(m.version, bundled) && fs.existsSync(path.join(UPD, 'renderer', 'index.html')) ? UPD : __dirname; }
-const contentVersion = () => root() === UPD ? readJson(path.join(UPD, 'manifest.json'), {}).version : bundled;
-const engineFile = () => path.join(root(), 'engine', 'DoctorateEngine.ahk');
+function validUpdate(d) {   // the version in a downloaded update folder, or null if it is incomplete or not newer than the files shipped with the app
+  const j = readJson(path.join(d, 'manifest.json'), null);
+  return j && VER.test(j.version) && newer(j.version, bundled) && fs.existsSync(path.join(d, 'renderer', 'index.html')) && fs.existsSync(path.join(d, 'engine', 'DoctorateEngine.ahk')) ? j.version : null;
+}
+function newestUpdate() {   // newest complete downloaded update: { dir, version }; dir is null when the shipped files are the newest
+  let dir = null, version = bundled;
+  try { for (const n of fs.readdirSync(UPDS)) { const d = path.join(UPDS, n), v = validUpdate(d); if (v && newer(v, version)) { dir = d; version = v; } } } catch {}
+  return { dir, version };
+}
+const startUpdate = newestUpdate();                     // decided once: this run loads these files
+const ROOT = startUpdate.dir || __dirname;
+const contentVersion = () => startUpdate.version;       // the version this run is actually using
+const engineFile = () => path.join(ROOT, 'engine', 'DoctorateEngine.ahk');
+// Housekeeping before anything is loaded: remove the old single 'update' folder and every downloaded version except the one in use.
+for (const old of [path.join(app.getPath('userData'), 'update'), path.join(app.getPath('userData'), 'update.tmp'), UPDTMP]) { try { fs.rmSync(old, { recursive: true, force: true }); } catch {} }
+try { for (const n of fs.readdirSync(UPDS)) { const d = path.join(UPDS, n); if (d !== ROOT) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} } } } catch {}
 fs.mkdirSync(DATA, { recursive: true });
 
 let win, proc, engine = { state: 'ok', msg: '' }, settings = null, online = false, logPos = 0, cmdN = 0, saveT;
@@ -88,7 +102,8 @@ async function checkUpdate() {
     const m = await (await getFile('manifest.json', 10000)).json();
     if (!VER.test(m.version) || !m.files || typeof m.files !== 'object') throw new Error('Bad manifest');
     if (m.minApp && newer(m.minApp, pkg.version)) return { state: 'needs-app', version: m.version };
-    if (!newer(m.version, contentVersion())) { pending = null; return { state: 'current', version: contentVersion() }; }
+    const have = newestUpdate().version;   // includes an update that is downloaded and waiting for a restart
+    if (!newer(m.version, have)) { pending = null; return { state: 'current', version: have }; }
     if (!m.files['engine/DoctorateEngine.ahk'] || !m.files['renderer/index.html']) throw new Error('Manifest is missing core files');
     pending = m;
     return { state: 'available', version: m.version };
@@ -97,7 +112,7 @@ async function checkUpdate() {
 
 // Step 2: download and verify every file, then swap the update folder in.
 async function downloadUpdate() {
-  const tmp = UPD + '.tmp';
+  const tmp = UPDTMP;
   try {
     if (!pending) { const r = await checkUpdate(); if (r.state !== 'available') return r; }
     const m = pending;
@@ -109,10 +124,12 @@ async function downloadUpdate() {
       const dest = path.join(tmp, p); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, buf);
     }
     fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(m));
-    // Windows (Defender, indexing) can lock freshly written files for a moment, so copy with retries instead of a single rename.
-    await retry(() => { fs.rmSync(UPD, { recursive: true, force: true }); fs.cpSync(tmp, UPD, { recursive: true }); });
+    // The new version goes into its own folder; the folder the app is running from is never touched. Copy with retries because Windows (Defender, indexing) can lock fresh files for a moment.
+    const dest = path.join(UPDS, m.version);
+    fs.mkdirSync(UPDS, { recursive: true });
+    await retry(() => { fs.rmSync(dest, { recursive: true, force: true }); fs.cpSync(tmp, dest, { recursive: true }); });
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
-    if (!fs.existsSync(path.join(UPD, 'renderer', 'index.html'))) throw new Error('Update folder is incomplete after copying');
+    if (!fs.existsSync(path.join(dest, 'renderer', 'index.html'))) throw new Error('Update folder is incomplete after copying');
     pending = null;
     return { state: 'ready', version: m.version };
   } catch (e) {
@@ -155,7 +172,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.once('ready-to-show', () => { win.show(); if (settings && settings.client && settings.client.ontop) win.setAlwaysOnTop(true); });
-  win.loadFile(path.join(root(), 'renderer', 'index.html'));
+  win.loadFile(path.join(ROOT, 'renderer', 'index.html'));
   setTimeout(() => checkUpdate().then(r => { if (r.state === 'available') send('update', r); }), 3000);
   if (settings) writeIni();
   startEngine();
