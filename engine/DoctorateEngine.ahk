@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18 beta"
+VERSION := "v0.18.4 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -307,7 +307,7 @@ Log(msg) {   ; the client reads this file
 
 ; ---------- macro: Bey Rivals NPC farm ----------
 lastFocus := 0, lastSt := ""
-battling := false, misses := 0, hubSince := 0, lastQ := 0, lastClick := 0, firstTick := true, sawBattle := false, matches := 0
+battling := false, battleSeen := 0, hubSince := 0, lastQ := 0, lastClick := 0, firstTick := true, sawBattle := false, matches := 0
 
 ; ---- Beyblades: each one decides which move names exist in the R / G / V / E slots.
 ; Cooldowns belong to the SLOT (same for every bey) and are set on the Moves page.
@@ -351,21 +351,19 @@ PressMove(sl) {   ; press a move key once or a few times (set on the macro page)
     }
 }
 
-UseMoves() {   ; called every tick during a battle; presses at most one move per tick
+UseMoves() {   ; called every 100 ms by MoveWatch while a fight is on; presses at most one move per call, each key once its own interval (seconds, Moves page) has passed
     id := curMacro.id
     b := BEYS[Min(Setting(id, "beyname"), BEYS.Length)]
     hud := Setting(id, "hudmoves") && !b.auto   ; Auto mode never reads the HUD: it presses each key on its own timer, whatever the move is called
     for sl in ["r", "g", "v", "e", "space"] {
         if b.moves.Get(sl, "") = "" || !Setting(id, sl "_on")
             continue
-        if A_TickCount - lastUse[sl] < 900   ; give the HUD a moment to switch to its cooldown number
-            continue
         if hud && SLOTPT.Has(sl) {
-            if IconBlue(sl) < 3
+            if A_TickCount - lastUse[sl] < 900 || IconBlue(sl) < 3   ; give the HUD a moment to switch to its cooldown number
                 continue
         } else {
             cd := Setting(id, sl "_cd")
-            if cd < 1 || A_TickCount - lastUse[sl] < cd * 1000 + 300   ; +0.3 s because the HUD counts in whole seconds
+            if cd < 1 || A_TickCount - lastUse[sl] < cd * 1000
                 continue
         }
         lastUse[sl] := A_TickCount
@@ -373,6 +371,37 @@ UseMoves() {   ; called every tick during a battle; presses at most one move per
         Log("Used " StrUpper(sl) ": " b.moves[sl])
         return
     }
+}
+
+; ---- Fight state, shared by both macros. A fight is LATCHED: it starts on the first battle frame and ends only on a screen that proves it is over
+; (hub, victory, menus) or after 4 s without a single battle frame. Flashes, cutscenes and effects can't end it, so F stays held and moves keep firing.
+BattleOver(st, quiet) => st = "hub" || st = "victory" || st = "playmenu" || st = "challenges" || quiet > 4000
+if BattleOver("other", 1000) || !BattleOver("hub", 0) || !BattleOver("other", 4001)
+    throw Error("BattleOver() self-check failed")
+
+FightStep(st) {   ; call once per tick with Seen(); returns true while a battle frame was seen in the last 1.5 s (the tick then has nothing else to do)
+    global battling, battleSeen, sawBattle
+    if st = "battle" {
+        battleSeen := A_TickCount
+        if !battling {
+            battling := true
+            sawBattle := true
+            for k in lastUse
+                lastUse[k] := 0   ; new round: every move is due at once
+            Log("Battle started: holding F")
+        }
+    } else if battling && BattleOver(st, A_TickCount - battleSeen) {
+        BeyStop()
+        Log("Battle over (" st ")")
+    }
+    if battling
+        Send "{sc021 down}"   ; re-sent every tick like a held key's auto-repeat, so one swallowed key-down can't leave F released
+    return battling && A_TickCount - battleSeen < 1500
+}
+
+MoveWatch() {   ; its own 100 ms timer, so moves don't wait for the slower screen-reading tick
+    if running && battling && WinActive(WIN)
+        UseMoves()
 }
 
 ; ---- Launch ring: after "get set" a countdown circle (3, 2, 1, RIP!) appears and a thin white ring shrinks onto it.
@@ -752,17 +781,16 @@ BeyStart(*) {
 }
 
 BeyStop(*) {
-    global battling, misses
+    global battling
     if battling
         Send "{sc021 up}"
     battling := false
-    misses := 0
 }
 
 BeyStat(*) => matches
 
 BeyTick(*) {
-    global battling, misses, hubSince, lastQ, lastClick, firstTick, sawBattle, matches, lastFocus, lastSt
+    global hubSince, lastQ, lastClick, firstTick, sawBattle, matches, lastFocus, lastSt
     if !WinActive(WIN) {
         BeyStop()
         if Setting("bey", "autofocus") && WinExist(WIN) && A_TickCount - lastFocus > 2500 {   ; take focus back by itself
@@ -785,23 +813,10 @@ BeyTick(*) {
             return
         }
     }
-    if st = "battle" {
-        misses := 0
+    if FightStep(st) {   ; holds F for the whole fight (defense); moves come from MoveWatch
         hubSince := 0
-        if !battling {
-            Send "{sc021 down}"   ; hold F = defense for the whole fight
-            battling := true
-            sawBattle := true
-            Log("Battle started: holding F")
-        }
-        UseMoves()
         return
     }
-    if battling && ++misses < 4 {   ; ignore the brief flashes and short cutscenes mid-fight: keep holding F and keep using moves
-        UseMoves()
-        return
-    }
-    BeyStop()
     if st = "victory" && sawBattle {   ; the results screen also means one match is done (auto queue can skip the hub)
         matches++
         sawBattle := false
@@ -922,7 +937,7 @@ ChalStart(*) {
 ChalStop(*) => BeyStop()
 
 ChalTick(*) {
-    global battling, misses, lastQ, lastClick, sawBattle, matches, lastFocus, lastSt, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog, menuTries, bossTries
+    global lastQ, lastClick, sawBattle, matches, lastFocus, lastSt, chalLast, chalHold, inMatch, fightClicks, lostSince, lostLog, menuTries, bossTries
     if !WinActive(WIN) {
         BeyStop()
         if BS("autofocus") && WinExist(WIN) && A_TickCount - lastFocus > 2500 {
@@ -937,25 +952,13 @@ ChalTick(*) {
         Log("Screen: " st)
     }
     if st = "battle" {
-        misses := 0
         inMatch := true
         fightClicks := 0
         bossTries := 0
         lostSince := 0
-        if !battling {
-            Send "{sc021 down}"   ; hold F = defense for the whole fight
-            battling := true
-            sawBattle := true
-            Log("Battle started: holding F")
-        }
-        UseMoves()
-        return
     }
-    if battling && ++misses < 4 {   ; brief flashes and short cutscenes: keep holding F and keep using moves
-        UseMoves()
+    if FightStep(st)   ; holds F for the whole fight (defense); moves come from MoveWatch
         return
-    }
-    BeyStop()
     if st = "victory" {
         lostSince := 0
         if sawBattle {   ; the results screen = one fight done
@@ -1253,3 +1256,4 @@ SetTimer WriteStatus, 500
 SetTimer ParentWatch, 2000
 SetTimer ClashWatch, 25
 SetTimer LaunchWatch, 20
+SetTimer MoveWatch, 100
