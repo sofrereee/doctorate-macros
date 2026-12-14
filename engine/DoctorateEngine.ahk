@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18.9 beta"
+VERSION := "v0.18.10 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -350,6 +350,98 @@ VsCard() {
     return true
 }
 
+; The WINNER / LOSER screen at the end of a match. Avatar, names, beys and the quote change every time, so only the one thing that never changes is read:
+; the thin white line "PRESS ANY BUTTON TO SKIP" in the top right corner, on a dark background. It is found by SHAPE, not by a fixed pixel, so any window size,
+; screen scale, brightness or small layout shift works: the search covers the top-right strip (x .70-1.00, y 0-.11 of the client area), "white" is relative to the
+; brightest pixel there (so a dim or blurry picture still counts), and the white pixels must form ONE thin, wide, text-like line:
+; 9-19% of the window wide, 0.4-3% tall, touching the right side, near the top, 8-45 times wider than tall, not solid, with letters spread along its whole length.
+; Big white blocks (banners, names), dots, bars and bright scenery are all rejected. Measured on the clip, replayed at 480x270 up to 2560x1440 and other shapes.
+SkipShape(cw, ch, x0, stp, nb, n, dark, mini, maxi, minj, maxj, occ) {   ; the decision, from what SkipText() measured (sample indices, stp = pixels per sample)
+    if nb < 6 || n < 1
+        return false
+    if nb / n < .001 || nb / n > .04 || dark / n < .85   ; a little white on a dark strip
+        return false
+    wS := maxi - mini + 1, hS := maxj - minj + 1
+    left := x0 + mini * stp, right := x0 + maxi * stp + stp
+    top := minj * stp, bottom := maxj * stp + stp
+    bw := (right - left) / cw, bh := (bottom - top) / ch
+    if bw < .09 || bw > .19 || bh < .004 || bh > .03 || right / cw < .85
+        return false
+    cyf := (top + bottom) / 2 / ch
+    if cyf < .02 || cyf > .07
+        return false
+    asp := (right - left) / (bottom - top)
+    if asp < 8 || asp > 45
+        return false
+    return occ / wS >= .35 && nb / (wS * hS) >= .12 && nb / (wS * hS) <= .8
+}
+; measured on the 664x360 clip (text at x 544-639, y 13-16): a text line passes; a too-wide shape, a mostly bright strip, a solid block and too little white do not
+if !SkipShape(664, 360, 464, 1, 200, 8000, 7856, 80, 175, 13, 16, 77) || SkipShape(664, 360, 464, 1, 200, 8000, 7856, 0, 175, 13, 16, 77)
+    || SkipShape(664, 360, 464, 1, 200, 8000, 3000, 80, 175, 13, 16, 77) || SkipShape(664, 360, 464, 1, 1500, 8000, 7856, 80, 175, 13, 16, 77)
+    || SkipShape(664, 360, 464, 1, 200, 8000, 7856, 80, 175, 13, 16, 77 - 70) || SkipShape(664, 360, 464, 1, 5, 8000, 7856, 80, 175, 13, 16, 5)
+    throw Error("skip-text self-check failed")
+
+SkipText() {
+    WinGetClientPos(&cx, &cy, &cw, &ch, WIN)
+    if cw < 240 || ch < 135
+        return false
+    x0 := Round(.70 * (cw - 1)), y1 := Round(.11 * (ch - 1))
+    stp := Max(1, ch // 540)   ; look at every stp-th pixel on big windows (strokes there are wider than that)
+    sw := cw - x0
+    sn := Snap(cx + x0, cy, sw, y1 + 1)
+    cs := stp * 3, coarse := 0, cdark := 0   ; quick look first: a bright strip (sky, hub, menus) can't be the end screen
+    cRows := y1 // cs + 1, cCols := (sw - 1) // cs + 1
+    Loop cRows {
+        j := (A_Index - 1) * cs
+        Loop cCols {
+            c := sn.Px((A_Index - 1) * cs, j)
+            coarse++
+            if Max((c >> 16) & 255, (c >> 8) & 255, c & 255) <= 150
+                cdark++
+        }
+    }
+    if cdark / coarse < .75
+        return false
+    nx := (sw - 1) // stp + 1, ny := y1 // stp + 1
+    peak := 0, dark := 0
+    Loop ny {
+        j := (A_Index - 1) * stp
+        Loop nx {
+            c := sn.Px((A_Index - 1) * stp, j)
+            r := (c >> 16) & 255, g := (c >> 8) & 255, bl := c & 255
+            peak := Max(peak, Min(r, g, bl))
+            if Max(r, g, bl) <= 150
+                dark++
+        }
+    }
+    if peak < 70   ; nothing white enough in the strip
+        return false
+    thr := Max(55, peak * .5)   ; white = at least half as bright as the brightest pixel, so dim or blurry text still counts
+    nb := 0, mini := nx, maxi := -1, minj := ny, maxj := -1
+    colHit := []
+    Loop nx
+        colHit.Push(0)
+    Loop ny {
+        jj := A_Index - 1
+        Loop nx {
+            ii := A_Index - 1
+            c := sn.Px(ii * stp, jj * stp)
+            if Min((c >> 16) & 255, (c >> 8) & 255, c & 255) >= thr {
+                nb++
+                mini := Min(mini, ii), maxi := Max(maxi, ii)
+                minj := Min(minj, jj), maxj := Max(maxj, jj)
+                colHit[ii + 1] := 1
+            }
+        }
+    }
+    if nb < 6
+        return false
+    occ := 0, span := maxi - mini + 1
+    Loop span
+        occ += colHit[mini + A_Index]
+    return SkipShape(cw, ch, x0, stp, nb, nx * ny, dark, mini, maxi, minj, maxj, occ)
+}
+
 VICTBTN := [.649, .942]   ; where the Continue button is on the results screen that Seen() last recognised
 if !Near(0xF28503, 240, 148, 10, 45) || !Near(0xF47010, 240, 148, 10, 45)   ; measured top and bottom of the new Continue gradient (242,133,3 / 242,112,0)
     throw Error("victory colour self-check failed")
@@ -371,6 +463,8 @@ Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent 
         VICTBTN := [.5, .905]
         return "victory"
     }
+    if SkipText()   ; the WINNER / LOSER screen: "PRESS ANY BUTTON TO SKIP" in the top right; this is what ends a fight
+        return "winner"
     if IsBlack(Grab(.2, .03)) && IsBlack(Grab(.8, .03)) && IsBlack(Grab(.3, .95)) && IsBlack(Grab(.9, .99)) && IsBrown(Grab(.4, .93)) && IsBrown(Grab(.6, .93))
         return "splash"   ; black bars top and bottom with the brown play button
     if TabLight()
@@ -453,18 +547,21 @@ UseMoves() {   ; called every 100 ms by MoveWatch while a fight is on; presses a
     }
 }
 
-; ---- Fight state, shared by both macros. A fight is LATCHED: it starts on the first battle frame and ends only on a screen that proves it is over
-; (hub, victory, menus) or after 4 s without a single battle frame. The VS card starts a fight too (the whole match counts as a battle). Flashes, cutscenes and effects can't end it, so F stays held and moves keep firing.
-battleGrace := 4000   ; ms without a battle frame before the fight is over; 20 s after the VS card, which is followed by aiming, launch and a cutscene before the fight HUD shows
-BattleOver(st, quiet) => st = "hub" || st = "victory" || st = "playmenu" || st = "challenges" || quiet > battleGrace
-if BattleOver("other", 1000) || !BattleOver("hub", 0) || !BattleOver("other", 4001)
+; ---- Fight state, shared by both macros. A fight is LATCHED for the WHOLE match: it starts on the first VS card or battle frame and ends only when a screen proves
+; the match is over: the WINNER / LOSER screen ("PRESS ANY BUTTON TO SKIP", seen on two ticks in a row), the Continue screen, the hub, a menu, the start screen, or
+; Roblox gone. Rounds, get-set prompts, the launch ring, cutscenes, flashes and unrecognised frames can't end it, so F stays held and moves keep firing.
+; The only other way out is a failsafe: 90 s without a single VS / battle frame (a real gap between rounds is under 20 s), so F can never stay held forever.
+battleGrace := 90000   ; ms without a VS / battle frame before the failsafe ends the fight
+winnerRun := 0         ; how many ticks in a row showed the WINNER / LOSER screen
+BattleOver(st, quiet) => st = "winner" || st = "hub" || st = "victory" || st = "playmenu" || st = "challenges" || st = "splash" || st = "none" || quiet > battleGrace
+if BattleOver("other", 30000) || BattleOver("vs", 1000) || BattleOver("battle", 0) || !BattleOver("winner", 0) || !BattleOver("hub", 0) || !BattleOver("victory", 0) || !BattleOver("other", 90001)
     throw Error("BattleOver() self-check failed")
 
 FightStep(st) {   ; call once per tick with Seen(); returns true while a battle frame was seen in the last 1.5 s (the tick then has nothing else to do)
-    global battling, battleSeen, sawBattle, battleGrace
+    global battling, battleSeen, sawBattle, winnerRun
+    winnerRun := st = "winner" ? winnerRun + 1 : 0
     if st = "battle" || st = "vs" {
         battleSeen := A_TickCount
-        battleGrace := st = "vs" ? 20000 : 4000
         if !battling {
             battling := true
             sawBattle := true
@@ -472,7 +569,7 @@ FightStep(st) {   ; call once per tick with Seen(); returns true while a battle 
                 lastUse[k] := 0   ; new round: every move is due at once
             Log("Battle started (" st "): holding F")
         }
-    } else if battling && BattleOver(st, A_TickCount - battleSeen) {
+    } else if battling && BattleOver(st, A_TickCount - battleSeen) && (st != "winner" || winnerRun >= 2) {
         BeyStop()
         Log("Battle over (" st ")")
     }
@@ -1037,7 +1134,7 @@ ChalTick(*) {
         lastSt := st
         Log("Screen: " st)
     }
-    if st = "battle" || st = "vs" {
+    if st = "battle" || st = "vs" || st = "winner" {
         inMatch := true
         fightClicks := 0
         bossTries := 0
@@ -1064,7 +1161,7 @@ ChalTick(*) {
         }
         return
     }
-    if st = "other" || st = "none" {   ; prompts, VS card, launch ring, cutscenes
+    if st = "other" || st = "none" || st = "winner" {   ; prompts, launch ring, cutscenes, and the WINNER screen (a Q tap skips it)
         if inMatch {
             lostSince := 0
             if A_TickCount - lastQ >= BS("qtap") && A_TickCount - clashSeen > 1500 && A_TickCount - launchSeen > 1500 {
