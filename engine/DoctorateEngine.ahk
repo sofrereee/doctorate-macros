@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18.7 beta"
+VERSION := "v0.18.8 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -321,6 +321,23 @@ HudBattle() {
     return false
 }
 
+; The versus card at the start of a match. Names, avatars and beys change with every player and boss, but the big dark VS badge in the middle
+; and the blue | red split behind it never do, so only those are read (measured on a clip: true for the 0.5 s the badge is on screen, never otherwise).
+IsDark(c) => Max((c >> 16) & 255, (c >> 8) & 255, c & 255) <= 55
+IsLeftBlue(c) => (c & 255) >= 35 && (c & 255) - ((c >> 16) & 255) >= 30
+IsRightRed(c) => ((c >> 16) & 255) >= 30 && ((c >> 16) & 255) - (c & 255) >= 15 && ((c >> 16) & 255) - ((c >> 8) & 255) >= 20
+if !IsDark(0x05090D) || IsDark(0xEEF2FF) || !IsLeftBlue(0x050E35) || !IsRightRed(0x2D0614) || IsRightRed(0x050E35)
+    throw Error("VS card colour self-check failed")
+
+VsCard() {
+    if !IsLeftBlue(Grab(.03, .55)) || !IsRightRed(Grab(.97, .55))
+        return false
+    for p in [[.5, .275], [.5, .375], [.466, .325], [.534, .325]]   ; above, below, left and right of the VS letters, inside the badge
+        if !IsDark(Grab(p[1], p[2]))
+            return false
+    return true
+}
+
 VICTBTN := [.649, .942]   ; where the Continue button is on the results screen that Seen() last recognised
 if !Near(0xF28503, 240, 148, 10, 45) || !Near(0xF47010, 240, 148, 10, 45)   ; measured top and bottom of the new Continue gradient (242,133,3 / 242,112,0)
     throw Error("victory colour self-check failed")
@@ -330,6 +347,8 @@ Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent 
         return "none"
     if IsGreen(Grab(.452, .941)) && IsGreen(Grab(.558, .941))
         return "hub"
+    if VsCard()
+        return "vs"
     if (IsNavy(Grab(.226, .925)) && IsRedPanel(Grab(.753, .2))) || HudBattle()   ; the older fight HUD, or the update-2043 one
         return "battle"
     if Near(Grab(.58, .93), 240, 148, 10, 45) && Near(Grab(.72, .93), 240, 148, 10, 45) {   ; the update-2043 results screen: orange CONTINUE at the bottom right of centre
@@ -423,21 +442,23 @@ UseMoves() {   ; called every 100 ms by MoveWatch while a fight is on; presses a
 }
 
 ; ---- Fight state, shared by both macros. A fight is LATCHED: it starts on the first battle frame and ends only on a screen that proves it is over
-; (hub, victory, menus) or after 4 s without a single battle frame. Flashes, cutscenes and effects can't end it, so F stays held and moves keep firing.
-BattleOver(st, quiet) => st = "hub" || st = "victory" || st = "playmenu" || st = "challenges" || quiet > 4000
+; (hub, victory, menus) or after 4 s without a single battle frame. The VS card starts a fight too (the whole match counts as a battle). Flashes, cutscenes and effects can't end it, so F stays held and moves keep firing.
+battleGrace := 4000   ; ms without a battle frame before the fight is over; 20 s after the VS card, which is followed by aiming, launch and a cutscene before the fight HUD shows
+BattleOver(st, quiet) => st = "hub" || st = "victory" || st = "playmenu" || st = "challenges" || quiet > battleGrace
 if BattleOver("other", 1000) || !BattleOver("hub", 0) || !BattleOver("other", 4001)
     throw Error("BattleOver() self-check failed")
 
 FightStep(st) {   ; call once per tick with Seen(); returns true while a battle frame was seen in the last 1.5 s (the tick then has nothing else to do)
-    global battling, battleSeen, sawBattle
-    if st = "battle" {
+    global battling, battleSeen, sawBattle, battleGrace
+    if st = "battle" || st = "vs" {
         battleSeen := A_TickCount
+        battleGrace := st = "vs" ? 20000 : 4000
         if !battling {
             battling := true
             sawBattle := true
             for k in lastUse
                 lastUse[k] := 0   ; new round: every move is due at once
-            Log("Battle started: holding F")
+            Log("Battle started (" st "): holding F")
         }
     } else if battling && BattleOver(st, A_TickCount - battleSeen) {
         BeyStop()
@@ -1004,7 +1025,7 @@ ChalTick(*) {
         lastSt := st
         Log("Screen: " st)
     }
-    if st = "battle" {
+    if st = "battle" || st = "vs" {
         inMatch := true
         fightClicks := 0
         bossTries := 0
