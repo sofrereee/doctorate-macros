@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18.5 beta"
+VERSION := "v0.18.7 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -304,15 +304,42 @@ SplashPass() {   ; the Bey Park "PRESS ANY KEY TO PLAY" screen (the game sends y
     Log("Splash screen: pressed a key to continue")
 }
 
+; The update-2043 fight HUD (measured on a 21 s clip: it is on screen for every fight frame and for none of the VS card, aiming, launch or cutscene frames):
+; a score bar "YOU vs NAME" at the top centre (blue on the left, red on the right) and the light-blue stamina bar in the player panel at the bottom left.
+IsTopBlue(c) => ((c >> 16) & 255) <= 25 && (c & 255) >= 45 && (c & 255) - ((c >> 16) & 255) >= 40 && ((c >> 8) & 255) <= 70
+IsTopRed(c) => ((c >> 16) & 255) >= 45 && ((c >> 8) & 255) <= 30 && (c & 255) <= 60 && ((c >> 16) & 255) - ((c >> 8) & 255) >= 40
+IsBarBlue(c) => (c & 255) >= 190 && ((c >> 8) & 255) >= 110 && ((c >> 16) & 255) <= 130 && (c & 255) - ((c >> 16) & 255) >= 100
+if !IsTopBlue(0x002B5E) || !IsTopRed(0x5A031E) || !IsBarBlue(0x3F92E6) || IsBarBlue(0xD2D1D6) || IsTopBlue(0x000015)
+    throw Error("fight HUD colour self-check failed")
+
+HudBattle() {
+    if !IsTopBlue(Grab(.40, .06)) || !IsTopRed(Grab(.60, .06))
+        return false
+    for fy in [.875, .868, .882, .862, .89]   ; the stamina bar is only ~1.6 % tall, so a few heights are tried
+        if IsBarBlue(Grab(.18, fy))
+            return true
+    return false
+}
+
+VICTBTN := [.649, .942]   ; where the Continue button is on the results screen that Seen() last recognised
+if !Near(0xF28503, 240, 148, 10, 45) || !Near(0xF47010, 240, 148, 10, 45)   ; measured top and bottom of the new Continue gradient (242,133,3 / 242,112,0)
+    throw Error("victory colour self-check failed")
+
 Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent panel, victory = orange Continue, plus the two menus the Challenge macro walks through
     if !WinExist(WIN) || WinGetMinMax(WIN) = -1
         return "none"
     if IsGreen(Grab(.452, .941)) && IsGreen(Grab(.558, .941))
         return "hub"
-    if IsNavy(Grab(.226, .925)) && IsRedPanel(Grab(.753, .2))
+    if (IsNavy(Grab(.226, .925)) && IsRedPanel(Grab(.753, .2))) || HudBattle()   ; the older fight HUD, or the update-2043 one
         return "battle"
-    if Near(Grab(.437, .905), 240, 148, 10, 45) && Near(Grab(.558, .905), 243, 155, 25, 45)
+    if Near(Grab(.58, .93), 240, 148, 10, 45) && Near(Grab(.72, .93), 240, 148, 10, 45) {   ; the update-2043 results screen: orange CONTINUE at the bottom right of centre
+        VICTBTN := [.649, .942]
         return "victory"
+    }
+    if Near(Grab(.437, .905), 240, 148, 10, 45) && Near(Grab(.558, .905), 243, 155, 25, 45) {   ; the older results screen
+        VICTBTN := [.5, .905]
+        return "victory"
+    }
     if IsBlack(Grab(.2, .03)) && IsBlack(Grab(.8, .03)) && IsBlack(Grab(.3, .95)) && IsBlack(Grab(.9, .99)) && IsBrown(Grab(.4, .93)) && IsBrown(Grab(.6, .93))
         return "splash"   ; black bars top and bottom with the brown play button
     if TabLight()
@@ -851,7 +878,7 @@ BeyTick(*) {
     if st = "victory" && Setting("bey", "skipvictory") {
         hubSince := 0
         if A_TickCount - lastClick > 1500 {
-            ClickAt(.5, .905)   ; the Continue button
+            ClickAt(VICTBTN[1], VICTBTN[2])   ; the Continue button
             lastClick := A_TickCount
             Log("Victory screen: clicked Continue")
         }
@@ -998,7 +1025,7 @@ ChalTick(*) {
         }
         inMatch := false
         if A_TickCount - lastClick > 1500 {
-            ClickAt(.5, .905)   ; the Continue button
+            ClickAt(VICTBTN[1], VICTBTN[2])   ; the Continue button
             lastClick := A_TickCount
             Log("Victory screen: clicked Continue")
         }
