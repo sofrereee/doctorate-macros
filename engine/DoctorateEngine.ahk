@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18.8 beta"
+VERSION := "v0.18.9 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -304,22 +304,34 @@ SplashPass() {   ; the Bey Park "PRESS ANY KEY TO PLAY" screen (the game sends y
     Log("Splash screen: pressed a key to continue")
 }
 
-; The update-2043 fight HUD (measured on a 21 s clip: it is on screen for every fight frame and for none of the VS card, aiming, launch or cutscene frames):
-; a score bar "YOU vs NAME" at the top centre (blue on the left, red on the right) and the light-blue stamina bar in the player panel at the bottom left.
+; The update-2043 fight HUD, read from things that never change between fights, rounds, players, bosses or beys (measured on a clip and a mid-fight screenshot):
+; the score bar at the top centre (blue on the left of the bar, red on the right; the player names and score pips are NOT read) and the "CAMERA" box at the top left
+; (its dark teal fill and the lettering of the word CAMERA; the camera mode written under it changes and is NOT read). The stamina bar is not used: it turns red when low.
 IsTopBlue(c) => ((c >> 16) & 255) <= 25 && (c & 255) >= 45 && (c & 255) - ((c >> 16) & 255) >= 40 && ((c >> 8) & 255) <= 70
 IsTopRed(c) => ((c >> 16) & 255) >= 45 && ((c >> 8) & 255) <= 30 && (c & 255) <= 60 && ((c >> 16) & 255) - ((c >> 8) & 255) >= 40
-IsBarBlue(c) => (c & 255) >= 190 && ((c >> 8) & 255) >= 110 && ((c >> 16) & 255) <= 130 && (c & 255) - ((c >> 16) & 255) >= 100
-if !IsTopBlue(0x002B5E) || !IsTopRed(0x5A031E) || !IsBarBlue(0x3F92E6) || IsBarBlue(0xD2D1D6) || IsTopBlue(0x000015)
+IsCamFill(c) => ((c >> 16) & 255) <= 20 && ((c >> 8) & 255) >= 18 && ((c >> 8) & 255) <= 80 && (c & 255) >= 35 && (c & 255) - ((c >> 8) & 255) >= 12
+if !IsTopBlue(0x002B5E) || !IsTopRed(0x5A031E) || IsTopBlue(0x000015) || !IsCamFill(0x001929) || !IsCamFill(0x002F53) || IsCamFill(0x2CB523)
     throw Error("fight HUD colour self-check failed")
 
-HudBattle() {
-    if !IsTopBlue(Grab(.40, .06)) || !IsTopRed(Grab(.60, .06))
+CameraBox() {
+    if !IsCamFill(Grab(.105, .095)) || !IsCamFill(Grab(.105, .115))   ; fill of the box, right of the lettering
         return false
-    for fy in [.875, .868, .882, .862, .89]   ; the stamina bar is only ~1.6 % tall, so a few heights are tried
-        if IsBarBlue(Grab(.18, fy))
-            return true
-    return false
+    WinGetClientPos(&cx, &cy, &cw, &ch, WIN)
+    w := Max(2, Round(.037 * (cw - 1))), h := Max(2, Round(.017 * (ch - 1)))
+    sn := Snap(cx + Round(.015 * (cw - 1)), cy + Round(.085 * (ch - 1)), w, h)   ; where the word CAMERA is written
+    n := 0
+    Loop w {
+        i := A_Index - 1
+        Loop h {
+            c := sn.Px(i, A_Index - 1)
+            if Min((c >> 16) & 255, (c >> 8) & 255, c & 255) >= 150
+                n++
+        }
+    }
+    return n >= 3   ; white lettering
 }
+
+HudBattle() => IsTopBlue(Grab(.40, .06)) && IsTopRed(Grab(.60, .06)) && CameraBox()
 
 ; The versus card at the start of a match. Names, avatars and beys change with every player and boss, but the big dark VS badge in the middle
 ; and the blue | red split behind it never do, so only those are read (measured on a clip: true for the 0.5 s the badge is on screen, never otherwise).

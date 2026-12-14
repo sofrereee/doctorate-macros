@@ -1,8 +1,8 @@
 {
-  "version": "0.18.8",
+  "version": "0.18.9",
   "minApp": "0.14.2",
   "files": {
-    "engine/DoctorateEngine.ahk": "9e4035ed0c98a08137ac6864343db791c8743f50d5a344c3376e6612665b1842",
+    "engine/DoctorateEngine.ahk": "0a39a34ebeefe2170ba6c9f751c26bf1884ae8d7f8a7075bf6a8b5257440bcdd",
     "renderer/app.js": "1c7dc30602c15f7f530835934a59ec30c0eba0be54cd3b025ba4ebbd107bdb3a",
     "renderer/index.html": "5bb26a2e2f37c35c95b8348c469c76922a5f4e8624b9e9e7f19d01d46902baf2",
     "renderer/mock-api.js": "92f2ecfefb6149cf8412b7e41cb907ddb4cfa8ede6ad6a842e2655343ed5a783",
