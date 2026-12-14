@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18.4 beta"
+VERSION := "v0.18.5 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -284,6 +284,26 @@ TabLight() {   ; which tab is lit (1 = first from the left, 6 = Evolve), -1 when
     return 0
 }
 
+IsBlack(c) => Max((c >> 16) & 255, (c >> 8) & 255, c & 255) <= 12
+IsBrown(c) {   ; the dark gold-brown fill of the "PRESS ANY KEY TO PLAY" button (measured 28,21,0)
+    r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
+    return r >= 15 && r <= 90 && g >= 10 && g <= 70 && b <= 12 && r > g
+}
+if !IsBlack(0) || !IsBrown(0x1C1500) || IsBrown(0x2CB523) || IsBlack(0x1C1500)
+    throw Error("splash colour self-check failed")
+
+SPLASHKEY := "space"   ; any key passes the splash; not X (Ride), J, M, H, 1, 2 or the move keys
+splashLast := 0
+SplashPass() {   ; the Bey Park "PRESS ANY KEY TO PLAY" screen (the game sends you back to it now and then): press a key, retry every 1.5 s
+    global splashLast, firstTick
+    firstTick := true   ; the first hub frame afterwards gets F again, like a fresh start
+    if A_TickCount - splashLast < 1500
+        return
+    splashLast := A_TickCount
+    Tap(SPLASHKEY)
+    Log("Splash screen: pressed a key to continue")
+}
+
 Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent panel, victory = orange Continue, plus the two menus the Challenge macro walks through
     if !WinExist(WIN) || WinGetMinMax(WIN) = -1
         return "none"
@@ -293,6 +313,8 @@ Seen() {   ; hub = green PLAY button, battle = blue player panel + red opponent 
         return "battle"
     if Near(Grab(.437, .905), 240, 148, 10, 45) && Near(Grab(.558, .905), 243, 155, 25, 45)
         return "victory"
+    if IsBlack(Grab(.2, .03)) && IsBlack(Grab(.8, .03)) && IsBlack(Grab(.3, .95)) && IsBlack(Grab(.9, .99)) && IsBrown(Grab(.4, .93)) && IsBrown(Grab(.6, .93))
+        return "splash"   ; black bars top and bottom with the brown play button
     if TabLight()
         return "challenges"
     bk := Grab(.06, .91)   ; the blue BACK button of the Play menu, on a dark navy background
@@ -817,6 +839,10 @@ BeyTick(*) {
         hubSince := 0
         return
     }
+    if st = "splash" {
+        SplashPass()
+        return
+    }
     if st = "victory" && sawBattle {   ; the results screen also means one match is done (auto queue can skip the hub)
         matches++
         sawBattle := false
@@ -959,6 +985,10 @@ ChalTick(*) {
     }
     if FightStep(st)   ; holds F for the whole fight (defense); moves come from MoveWatch
         return
+    if st = "splash" {
+        SplashPass()
+        return
+    }
     if st = "victory" {
         lostSince := 0
         if sawBattle {   ; the results screen = one fight done

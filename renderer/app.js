@@ -301,7 +301,7 @@ function renderLogs() {
 
 // ---- status
 const fmt = s => `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-const SCREENS = { hub: ['Hub', 'Waiting to queue'], battle: ['Battle', 'Defending with F'], victory: ['Victory', 'On the results screen'], playmenu: ['Play menu', 'Choosing a mode'], challenges: ['Challenges', 'Picking a boss'], other: ['Other', 'Cutscene or prompt'] };
+const SCREENS = { hub: ['Hub', 'Waiting to queue'], battle: ['Battle', 'Defending with F'], victory: ['Victory', 'On the results screen'], playmenu: ['Play menu', 'Choosing a mode'], challenges: ['Challenges', 'Picking a boss'], splash: ['Start screen', 'Pressing a key to continue'], other: ['Other', 'Cutscene or prompt'] };
 function applyStatus() {
   const s = status, on = s.online, run = on && s.running && !s.paused;
   const b = $('#badge'); b.className = 'badge ' + (!on ? 'off' : s.paused ? 'paused' : s.running ? 'running' : '');
