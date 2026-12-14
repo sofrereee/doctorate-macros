@@ -1,5 +1,5 @@
 {
-  "version": "0.18.6",
+  "version": "0.18.7",
   "minApp": "0.14.2",
   "files": {
     "engine/DoctorateEngine.ahk": "709600bd96cb1cf292c8975c82fdae0064b79bbd9fb5bbf15237960e71bee1ed",
