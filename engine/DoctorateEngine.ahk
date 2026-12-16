@@ -9,7 +9,7 @@ CoordMode "Pixel", "Screen"   ; Roblox is read by screen position, so it works w
 CoordMode "Mouse", "Client"
 
 APPNAME := "Doctorate Macros"
-VERSION := "v0.18.10 beta"
+VERSION := "v0.18.11 beta"
 WIN := "ahk_exe RobloxPlayerBeta.exe"
 CLIENTWIN := "Doctorate Macros ahk_class Chrome_WidgetWin_1"
 DATA := A_Args.Length >= 1 ? RTrim(A_Args[1], "\\/") : A_ScriptDir
@@ -730,6 +730,8 @@ ClashWatch() {   ; every 25 ms while a Bey macro runs; a tiny grab decides wheth
     clashBusy := false
 }
 
+IsClashGreen(c) => ((c >> 8) & 255) >= 140 && ((c >> 8) & 255) > ((c >> 16) & 255) + 35 && ((c >> 8) & 255) > (c & 255) + 45 && ((c >> 16) & 255) < 170
+
 ClashScan(s, m, n, ox, oy, gr, wh) {   ; marks every ring position that is green (gr) or white (wh); returns how many are white
     nw := 0
     Loop n {
@@ -739,7 +741,7 @@ ClashScan(s, m, n, ox, oy, gr, wh) {   ; marks every ring position that is green
             q := (i - 1) * 3 + A_Index
             c := s.Px(m + ox[q], m + oy[q])
             r := (c >> 16) & 255, g := (c >> 8) & 255, b := c & 255
-            if g >= 140 && g > r + 35 && g > b + 45 && r < 170
+            if IsClashGreen(c)
                 isg := 1
             else if Min(r, g, b) >= 218
                 isw := 1
@@ -818,19 +820,49 @@ ClashNeedle(wh, n) {   ; where the white needle is on the ring (1..n, may be fra
     return c
 }
 
-ClashRound(hx, hy, k) {   ; one round of the minigame: find the green, time the press. Returns true when Q was pressed.
-    global clashSeen, clashCount, clashLast
-    n := 120
-    m := Ceil(36 * k)
-    size := 2 * m + 1
-    ox := [], oy := []   ; ring positions around the centre: three radii per angle, so thin gaps don't matter
+ClashBandR(s, m, k) {   ; the coloured ring sits at a different radius every round (about 22-31, 27-37 ... px at 360 px height), so find it by where the green is. 0 = no green arc
+    hits := [], mx := 0
+    r := 18
+    while r <= 40 {
+        h := 0
+        Loop 60 {
+            a := (A_Index - 1) * 0.1047198
+            c := s.Px(m + Round(r * k * Sin(a)), m - Round(r * k * Cos(a)))
+            if IsClashGreen(c)
+                h++
+        }
+        hits.Push([r, h])
+        mx := Max(mx, h)
+        r += 1.5
+    }
+    if mx < 4
+        return 0
+    sw := 0, sr := 0
+    for p in hits
+        if p[2] >= mx * 0.6 {
+            sw += p[2]
+            sr += p[2] * p[1]
+        }
+    return sr / sw
+}
+
+ClashRing(ox, oy, rc, n, k) {   ; ring sample positions around the hub: three radii (rc-3, rc, rc+3) per angle, so thin gaps don't matter
+    ox.Length := 0
+    oy.Length := 0
     Loop n {
         ang := (A_Index - 1) * 6.2831853 / n
-        for rr in [22, 24, 26] {
+        for rr in [rc - 3, rc, rc + 3] {
             ox.Push(Round(rr * k * Sin(ang)))
             oy.Push(-Round(rr * k * Cos(ang)))
         }
     }
+}
+
+ClashRound(hx, hy, k) {   ; a whole clash (up to 5 rounds, only ~0.4-0.6 s apart): find the green, time the press, repeat. Returns true when Q was pressed at least once.
+    global clashSeen, clashCount, clashLast
+    n := 120
+    m := Ceil(42 * k)
+    size := 2 * m + 1
     ; centre on the middle of the white hub (the needle covers a few hub pixels, which only moves it about 1 px)
     s0 := Snap(hx - m, hy - m, size, size)
     sx := 0, sy := 0, cnt := 0, r9 := Ceil(9 * k)
@@ -856,96 +888,122 @@ ClashRound(hx, hy, k) {   ; one round of the minigame: find the green, time the 
     hx += Round(sx / cnt)
     hy += Round(sy / cnt)
     cam := Snap(hx - m, hy - m, size, size)
-    gr := [], wh := []
+    gr := [], wh := [], ox := [], oy := []
     Loop n {
         gr.Push(0)
         wh.Push(0)
     }
-    pressed := false, wSpeed := 0, tDeg := 0, hDeg := 0
+    degStep := 360 / n
+    presses := 0, prior := 0, tDeg := 0, hDeg := 0
     Critical "On"   ; nothing may interrupt the timing loop
     try {
-        ; step 1: the green arc, seen three times in a row at the same place
-        good := 0, cen := 0, half := 0
-        t0 := NowMs()
-        while NowMs() - t0 < 600 && good < 3 {
-            cam.Again(hx - m, hy - m)
-            ClashScan(cam, m, n, ox, oy, gr, wh)
-            if ClashArc(gr, n, &c1, &h1) && (good = 0 || CircDiff(c1, cen, n) <= 2) {
-                cen := c1
-                half := h1
-                good++
-            } else
-                good := 0
-            ClashWait(6)
-        }
-        if good < 3
-            return false
-        degStep := 360 / n
-        tDeg := (cen - 1) * degStep   ; target: the middle of the green, in degrees clockwise from 12 o'clock
-        hDeg := half * degStep
-        lead := BS("clashlead")
-        hist := []
-        haveU := false, prevU := 0
-        t1 := NowMs(), lastSeenT := t1
-        ; step 2: follow the needle and press when its predicted position reaches the middle of the green
-        while NowMs() - t1 < 3200 {
-            cam.Again(hx - m, hy - m)
-            tNow := NowMs()
-            ClashScan(cam, m, n, ox, oy, gr, wh)
-            nc := ClashNeedle(wh, n)
-            if !nc {
-                if tNow - lastSeenT > 400
-                    break
-                continue
+        Loop 8 {
+            ; step 1: the ring radius, then the green arc, seen three times in a row at the same place
+            good := 0, cen := 0, half := 0, rc := 0
+            t0 := NowMs()
+            while NowMs() - t0 < 600 && good < 3 {
+                cam.Again(hx - m, hy - m)
+                if good = 0 {
+                    rc := ClashBandR(cam, m, k)
+                    if rc
+                        ClashRing(ox, oy, rc, n, k)
+                }
+                if rc {
+                    ClashScan(cam, m, n, ox, oy, gr, wh)
+                    if ClashArc(gr, n, &c1, &h1) && (good = 0 || CircDiff(c1, cen, n) <= 2) {
+                        cen := c1
+                        half := h1
+                        good++
+                    } else
+                        good := 0
+                }
+                ClashWait(6)
             }
-            lastSeenT := tNow
-            raw := (nc - 1) * degStep
-            unw := raw
-            if hist.Length {
-                dd := raw - hist[hist.Length][3]
-                if dd > 180
-                    dd -= 360
-                else if dd < -180
-                    dd += 360
-                unw := hist[hist.Length][2] + dd
-            }
-            hist.Push([tNow, unw, raw])
-            if hist.Length > 6
-                hist.RemoveAt(1)
-            if hist.Length < 3
-                continue
-            first := hist[1], last := hist[hist.Length]
-            dt := last[1] - first[1]
-            if dt < 25
-                continue
-            wSpeed := (last[2] - first[2]) / dt * 1000   ; degrees per second, the sign is the direction
-            if Abs(wSpeed) < 120 || Abs(wSpeed) > 1500
-                continue
-            dir := wSpeed > 0 ? 1 : -1
-            u := Mod((last[2] + wSpeed * lead / 1000 - tDeg) * dir, 360)   ; where the needle will be when the key lands, relative to the middle of the green
-            if u < 0
-                u += 360
-            if u >= 180
-                u -= 360
-            if (haveU && prevU < 0 && u >= 0 && u < 90) || (!haveU && u >= 0 && u <= hDeg * 0.45) {
-                Send "{sc010 down}"
-                ClashWait(25)
-                Send "{sc010 up}"
-                pressed := true
+            if good < 3
                 break
+            tDeg := (cen - 1) * degStep   ; target: the middle of the green, in degrees clockwise from 12 o'clock
+            hDeg := half * degStep
+            lead := BS("clashlead")
+            hist := []
+            haveU := false, prevU := 0, pressed := false, wSpeed := prior
+            t1 := NowMs(), lastSeenT := t1
+            ; step 2: follow the needle and press when its predicted position reaches the middle of the green
+            while NowMs() - t1 < 3200 {
+                cam.Again(hx - m, hy - m)
+                tNow := NowMs()
+                ClashScan(cam, m, n, ox, oy, gr, wh)
+                nc := ClashNeedle(wh, n)
+                if !nc {
+                    if tNow - lastSeenT > 400
+                        break
+                    continue
+                }
+                lastSeenT := tNow
+                raw := (nc - 1) * degStep
+                unw := raw
+                if hist.Length {
+                    dd := raw - hist[hist.Length][3]
+                    if dd > 180
+                        dd -= 360
+                    else if dd < -180
+                        dd += 360
+                    unw := hist[hist.Length][2] + dd
+                }
+                hist.Push([tNow, unw, raw])
+                if hist.Length > 6
+                    hist.RemoveAt(1)
+                last := hist[hist.Length]
+                dt := last[1] - hist[1][1]
+                ; a few samples over a short time give a noisy speed (the needle is read to about 3 degrees): the speed of the last round is steadier
+                if hist.Length >= 3 && dt >= 25 && (!prior || dt >= 70) {
+                    w := (last[2] - hist[1][2]) / dt * 1000   ; degrees per second, the sign is the direction
+                    if Abs(w) < 120 || Abs(w) > 1500
+                        continue
+                    wSpeed := w
+                } else if !prior
+                    continue
+                dir := wSpeed > 0 ? 1 : -1
+                u := Mod((last[2] + wSpeed * lead / 1000 - tDeg) * dir, 360)   ; where the needle will be when the key lands, relative to the middle of the green
+                if u < 0
+                    u += 360
+                if u >= 180
+                    u -= 360
+                if (haveU && prevU < 0 && u >= 0 && u < 90) || (!haveU && u >= 0 && u <= hDeg * 0.45) {
+                    Send "{sc010 down}"
+                    ClashWait(25)
+                    Send "{sc010 up}"
+                    pressed := true
+                    break
+                }
+                prevU := u
+                haveU := true
             }
-            prevU := u
-            haveU := true
+            if !pressed
+                break
+            presses++
+            clashCount++
+            prior := wSpeed
+            Log("Clash: pressed Q (green at " Round(tDeg) " deg, " Round(hDeg * 2) " wide, ring r " Round(rc, 1) ", needle " Round(Abs(wSpeed)) " deg/s) " clashCount " so far")
+            ; the old arc stays up for a frame or two, then a flash, then the next round: wait for it to change instead of pausing 500 ms
+            moved := false
+            t2 := NowMs()
+            while NowMs() - t2 < 400 {
+                cam.Again(hx - m, hy - m)
+                ClashScan(cam, m, n, ox, oy, gr, wh)
+                if !ClashArc(gr, n, &c2, &h2) || CircDiff(c2, cen, n) > 3 {
+                    moved := true
+                    break
+                }
+                ClashWait(6)
+            }
+            if !moved
+                break
         }
     } finally {
         Critical "Off"
     }
     clashLast := A_TickCount
-    if pressed {
-        clashCount++
-        Log("Clash: pressed Q (green at " Round(tDeg) " deg, " Round(hDeg * 2) " wide, needle " Round(Abs(wSpeed)) " deg/s) " clashCount " so far")
-    }
-    return pressed
+    return presses > 0
 }
 
 BeyStart(*) {
